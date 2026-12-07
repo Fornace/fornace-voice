@@ -1,0 +1,34 @@
+# Full-model fine-tuning of fornace-voice-0.5b on the Italian anime manifest, one H100; staged by train/stage.sh.
+# Rows per clip: corpus/manifest_tap.py. Why each value: docs/training.md, Recipe.
+model_path: /data/models/ming-3.0-tts-0.5b-current
+train_data: /data/manifest/train.jsonl
+output_dir: /data/runs/anime-full
+mode: full
+train_heads: [linear_proj_audio, flowloss, stop_head, spk_head]
+gradient_checkpointing: false
+speaker_dropout: 0.5
+min_duration: 1.0
+max_duration: 30.0
+max_sequence_length: 512
+max_tokens_per_batch: 16384
+sort_buffer: 1024
+num_workers: 8
+epochs: 2
+learning_rate: 0.00001
+min_learning_rate: 0.000001
+warmup_steps: 100
+weight_decay: 0.01
+gradient_clip: 1.0
+# Sized for 2,980 steps (116,102 train rows, 2 epochs at 16,384 tokens per batch). Every 200 steps a 1.4 GB
+# weights-only snapshot for listening (never pruned); every 1000 steps and at the end a resumable checkpoint (8.4 GB
+# with the AdamW state), of which the newest 2 are kept. Every 400 steps the held-out loss (one row at a time over
+# every held-out clip) and the free-running probe (about 50 renders): both pause training, so a shorter cadence
+# costs a real share of the run.
+save_every_steps: 200
+checkpoint_every_steps: 1000
+eval_every_steps: 400
+probe_data: /data/manifest/probe.jsonl
+probe_every_steps: 400
+keep_last_checkpoints: 2
+log_every_steps: 5
+seed: 42

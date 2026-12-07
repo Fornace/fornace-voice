@@ -1,0 +1,146 @@
+{
+  "model": "fornace-voice",
+  "release": "fornace-voice-20261207b",
+  "architecture": "fornace-voice-0.5b",
+  "sample_rate": 44100,
+  "dtype": "bf16",
+  "seed": 20261106,
+  "default_voice": "en-claire",
+  "default_language": "en",
+  "default_voices": {
+    "en": "en-claire",
+    "it": "it-chiara",
+    "ja": "ja-aoi",
+    "zh": "zh-wei"
+  },
+  "voices": [
+    {
+      "id": "en-claire",
+      "name": "Claire",
+      "language": "en",
+      "gender": "feminine",
+      "description": "Warm, conversational, clear",
+      "source": "Claire (warm, conversational, clear, English studio reference)"
+    },
+    {
+      "id": "en-hannah",
+      "name": "Hannah",
+      "language": "en",
+      "gender": "feminine",
+      "description": "Bright, upbeat, articulate",
+      "source": "Hannah (bright, upbeat, articulate, English studio reference)"
+    },
+    {
+      "id": "en-arthur",
+      "name": "Arthur",
+      "language": "en",
+      "gender": "masculine",
+      "description": "Calm, resonant, measured",
+      "source": "Arthur (calm, resonant, measured, English studio reference)"
+    },
+    {
+      "id": "en-daniel",
+      "name": "Daniel",
+      "language": "en",
+      "gender": "masculine",
+      "description": "Crisp, natural, direct",
+      "source": "Daniel (crisp, natural, direct, English studio reference)"
+    },
+    {
+      "id": "it-chiara",
+      "name": "Chiara",
+      "language": "it",
+      "gender": "feminine",
+      "description": "Warm, expressive, natural",
+      "source": "Chiara (warm, expressive, natural, Italian studio reference)"
+    },
+    {
+      "id": "it-elena",
+      "name": "Elena",
+      "language": "it",
+      "gender": "feminine",
+      "description": "Calm, poised, reflective",
+      "source": "Elena (calm, poised, reflective, Italian studio reference)"
+    },
+    {
+      "id": "it-lorenzo",
+      "name": "Lorenzo",
+      "language": "it",
+      "gender": "masculine",
+      "description": "Deep, steady, assured",
+      "source": "Lorenzo (deep, steady, assured, Italian studio reference)"
+    },
+    {
+      "id": "it-matteo",
+      "name": "Matteo",
+      "language": "it",
+      "gender": "masculine",
+      "description": "Clear, conversational, direct",
+      "source": "Matteo (clear, conversational, direct, Italian studio reference)"
+    },
+    {
+      "id": "ja-aoi",
+      "name": "Aoi",
+      "language": "ja",
+      "gender": "feminine",
+      "description": "Bright, expressive, crisp",
+      "source": "Aoi (bright, expressive, crisp, Japanese studio reference)"
+    },
+    {
+      "id": "ja-haruka",
+      "name": "Haruka",
+      "language": "ja",
+      "gender": "feminine",
+      "description": "Gentle, clear, natural",
+      "source": "Haruka (gentle, clear, natural, Japanese studio reference)"
+    },
+    {
+      "id": "ja-daiki",
+      "name": "Daiki",
+      "language": "ja",
+      "gender": "masculine",
+      "description": "Warm, conversational, direct",
+      "source": "Daiki (warm, conversational, direct, Japanese studio reference)"
+    },
+    {
+      "id": "ja-kenji",
+      "name": "Kenji",
+      "language": "ja",
+      "gender": "masculine",
+      "description": "Calm, grounded, steady",
+      "source": "Kenji (calm, grounded, steady, Japanese studio reference)"
+    },
+    {
+      "id": "zh-lin",
+      "name": "Lin",
+      "language": "zh",
+      "gender": "feminine",
+      "description": "Warm, smooth, conversational",
+      "source": "Lin (warm, smooth, conversational, Mandarin studio reference)"
+    },
+    {
+      "id": "zh-mei",
+      "name": "Mei",
+      "language": "zh",
+      "gender": "feminine",
+      "description": "Bright, clear, lively",
+      "source": "Mei (bright, clear, lively, Mandarin studio reference)"
+    },
+    {
+      "id": "zh-hao",
+      "name": "Hao",
+      "language": "zh",
+      "gender": "masculine",
+      "description": "Deep, resonant, assured",
+      "source": "Hao (deep, resonant, assured, Mandarin studio reference)"
+    },
+    {
+      "id": "zh-wei",
+      "name": "Wei",
+      "language": "zh",
+      "gender": "masculine",
+      "description": "Calm, steady, articulate",
+      "source": "Wei (calm, steady, articulate, Mandarin studio reference)"
+    }
+  ]
+}

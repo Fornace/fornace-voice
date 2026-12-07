@@ -1,0 +1,24 @@
+--- a/mlx/backend/no_gpu/allocator.cpp
++++ b/mlx/backend/no_gpu/allocator.cpp
+@@ -42,0 +43,2 @@
++  Buffer make_buffer(void* ptr, size_t size) override;
++  void release(Buffer buffer) override;
+@@ -124,0 +127,14 @@
++// CPU-owned handles point at malloc's size header, so their low bit is clear.
++// A borrowed handle points at this descriptor instead of modifying the client's
++// storage (safetensors is mapped read-only). Data's external deleter retains it.
++struct ExternalView { size_t size; void* address; };
++static bool is_external(const void* ptr) { return reinterpret_cast<uintptr_t>(ptr) & 1; }
++static ExternalView* view(const void* ptr) {
++  return reinterpret_cast<ExternalView*>(reinterpret_cast<uintptr_t>(ptr) & ~uintptr_t(1));
++}
++Buffer CommonAllocator::make_buffer(void* ptr, size_t size) {
++  if (!ptr || !size) return Buffer{nullptr};
++  auto* ext = new ExternalView{size,ptr};
++  return Buffer{reinterpret_cast<void*>(reinterpret_cast<uintptr_t>(ext) | uintptr_t(1))};
++}
++void CommonAllocator::release(Buffer buffer) { delete view(buffer.ptr()); }
+@@ -125,0 +142 @@
++  if (is_external(buffer.ptr())) return view(buffer.ptr())->size;
+@@ -177,0 +195 @@
++  if (is_external(ptr_)) return view(ptr_)->address;

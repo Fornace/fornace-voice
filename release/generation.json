@@ -1,0 +1,21 @@
+{
+  "sample_rate": 44100,
+  "cfg_scale": 1.65,
+  "flow_steps": 2,
+  "sigma": 0.25,
+  "temperature": 0.0,
+  "sway_sampling_coef": -1.0,
+  "use_epss": true,
+  "max_decode_steps": 1000,
+  "max_cache_len": 512,
+  "stop_threshold": 0.5,
+  "min_decode_steps": 4,
+  "silence_frame_seconds": 0.1,
+  "silence_threshold": 0.001,
+  "silence_tail_seconds": 0.3,
+  "meanflow": {
+    "steps": 2,
+    "fallback_steps": 2,
+    "omega_convention": "cfg/(1+cfg)"
+  }
+}

@@ -1,0 +1,33 @@
+# 1-step CFG-distilled MeanFlow distillation of fornace-voice FlowDiT (10 steps -> 1 step)
+# Preserves the exact 44.1 kHz 12.5 Hz 64-d AudioVAE and all 32 studio voices by freezing
+# the LM trunk, AudioVAE, aggregator, stop_head, spk_head, and teacher FlowDiT.
+#
+# Launch on Vast H100 after staging export-step_00002400 and anime-italian-v5 manifest:
+#   python3 train/meanflow_distill.py --config train/meanflow_fornace.yaml
+model_path: /data/models/fornace-voice-step2400
+train_data: /data/manifest/train.jsonl
+eval_data: /data/manifest/eval.jsonl
+probe_data: /data/manifest/probe.jsonl
+probe_max_items: 12
+output_dir: /data/runs/fornace-voice-meanflow-1step
+distill_mode: trajectory
+teacher_steps: 10
+default_cfg_prob: 0.5
+seed: 42
+min_duration: 1.0
+max_duration: 30.0
+batch_size: 8
+num_workers: 4
+max_steps: 2400
+warmup_steps: 150
+learning_rate: 0.00003
+min_learning_rate: 0.000003
+weight_decay: 0.01
+gradient_clip: 1.0
+ema_decay: 0.995
+cfg_min: 0.0
+cfg_max: 3.0
+eval_cfg_scale: 2.0
+eval_every_steps: 400
+eval_max_batches: 16
+log_every_steps: 20
