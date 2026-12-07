@@ -14,8 +14,15 @@ SOUND_DB = 40.0             # within this of the speech level is sound (a breath
 LIMITS = {'trailing_s': 1.0, 'internal_quiet_s': 2.0, 'voiced_per_word': (0.20, 0.60)}
 
 
+_CJK_RE = re.compile(r'[\u3040-\u30ff\u3400-\u9fff\u3005]')
+
+
 def words(text):
-    return len(re.sub(r'\[[^\]]*\]', ' ', text).split())
+    clean = re.sub(r'\[[^\]]*\]', ' ', text)
+    cjk = len(_CJK_RE.findall(clean))
+    if cjk >= 4:
+        return max(1, (cjk + 1) // 2)
+    return len(clean.split())
 
 
 def levels(x, rate, frame_s=0.02):

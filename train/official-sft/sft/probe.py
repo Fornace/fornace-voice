@@ -102,7 +102,7 @@ class Probe:
         with torch.autocast('cuda', dtype=torch.bfloat16):
             for latent, stopped in net.sample(
                     prompt=request['prompt'], text=request['text'], instruction=request['instruction'],
-                    max_decode_steps=g['max_decode_steps'], cfg=g['cfg_scale'], sigma=g['sigma'],
+                    max_decode_steps=min(int(g['max_decode_steps']), 250), cfg=g['cfg_scale'], sigma=g['sigma'],
                     temperature=temperature, **self.condition(item)):
                 latents.append(latent)
             speech = net.audio.decode(torch.cat(latents, dim=1), past_key_values=None, use_cache=False,

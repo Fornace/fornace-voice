@@ -91,14 +91,27 @@ LEAD_S = 0.1
 LEAD_SOUND_S = 0.2
 COMMON_IN = 20
 
-ENGLISH_SW = set(
-    "the you is are and of it that this what with for was my your have to not we they he she do be on at all "
-    "can will there here i'm it's don't".split()
-)
-ITALIAN_SW = set(
-    "che non di la il è e un una per sono mi ma ho hai ha lo le gli si ti ci se con del della questo come "
-    "cosa più anche io tu lui noi".split()
-)
+FUNCTION_WORDS_BY_LANG = {
+    "Italian": set(
+        "che non di la il è e un una per sono mi ma ho hai ha lo le gli si ti ci se con del della questo come "
+        "cosa più anche io tu lui noi".split()
+    ),
+    "English": set(
+        "the you is are and of it that this what with for was my your have to not we they he she do be on at all "
+        "can will there here i'm it's don't".split()
+    ),
+    "Spanish": set(
+        "que de no la el en y es un una por con para los las se me te lo le su si pero como más todo esto yo tú".split()
+    ),
+    "French": set(
+        "de la le et les des en un une du que est pas je tu il elle nous vous ne ce qui pour dans sur avec mais plus tout".split()
+    ),
+    "German": set(
+        "der die das und ist nicht ich du er sie wir ihr es ein eine zu in mit von auf für den dem des sich aber auch".split()
+    ),
+}
+LATIN_WORD_RE = re.compile(r"[a-zà-öø-ÿ']+")
+CJK_SPACE_RE = re.compile(r"(?<=[\u3040-\u30ff\u3400-\u9fff\u3005])\s+(?=[\u3040-\u30ff\u3400-\u9fff\u3005])")
 
 
 def sha256_file(path: str) -> str:
@@ -122,10 +135,13 @@ def canonical_language(raw: str | None, default: str) -> str:
     return LANG_CANONICAL[key]
 
 
-def voice_text(tagged: str) -> str:
+def voice_text(tagged: str, lang: str = "Italian") -> str:
     def sub(m: re.Match) -> str:
         return VOICE_TAG.get(m.group(1).lower(), "")
-    return re.sub(r"\s+", " ", re.sub(r"\[(\w+)\]", sub, tagged or "")).strip()
+    out = re.sub(r"\s+", " ", re.sub(r"\[(\w+)\]", sub, tagged or "")).strip()
+    if lang in CJK_LANGUAGES:
+        out = CJK_SPACE_RE.sub("", out)
+    return out
 
 
 def norm_text(s: str) -> str:
@@ -165,7 +181,7 @@ def is_cjk_char(ch: str) -> bool:
 
 def is_kana_char(ch: str) -> bool:
     o = ord(ch)
-    return 0x3040 <= o <= 0x30FF or 0x31F0 <= o <= 0x31FF
+    return 0x3040 <= o <= 0x30FF or 0x31F0 <= o <= 0x31FF or o == 0x3005
 
 
 def is_hangul_char(ch: str) -> bool:
@@ -195,43 +211,56 @@ def valid_script(text: str, lang: str, common_it: set[str]) -> bool:
     latin = sum("LATIN" in unicodedata.name(c, "") for c in letters)
     if latin / n < 0.70:
         return False
+    words = LATIN_WORD_RE.findall(text.lower())
     if lang == "Italian":
-        words = re.findall(r"[a-zà-ú']+", text.lower())
-        if sum(w in ENGLISH_SW for w in words) > sum(w in ITALIAN_SW for w in words):
+        if sum(w in FUNCTION_WORDS_BY_LANG["English"] for w in words) > sum(w in FUNCTION_WORDS_BY_LANG["Italian"] for w in words):
             return False
         plain_w = re.findall(r"[a-zà-ú]+", text.lower())
         if len(plain_w) >= 4 and common_it and 4 * sum(w in common_it for w in plain_w) < len(plain_w):
+            return False
+    elif len(words) >= 5 and lang in FUNCTION_WORDS_BY_LANG:
+        own = sum(w in FUNCTION_WORDS_BY_LANG[lang] for w in words)
+        best_other = max(
+            sum(w in sw for w in words)
+            for other_lg, sw in FUNCTION_WORDS_BY_LANG.items()
+            if other_lg != lang
+        )
+        if best_other > own + 1:
             return False
     return True
 
 
 def clip_emotion(x: dict) -> str | None:
-    """Return canonical English emotion if salient, else None."""
+    """Return strongest mapped basic English emotion across all salient emotions in x['emotions']."""
     es = x.get("emotions") or []
-    if not es:
-        return None
-    top = es[0]
-    name = VOICE_EMOTION.get(str(top.get("name", "")).lower())
-    if not name:
-        return None
-    z = float(top.get("z", 0.0))
-    intensity = float(top.get("intensity", 0.0))
-    max_int = max(float(e.get("intensity", 0.0)) for e in es)
-    if z >= EMOTION_MIN_Z and intensity >= max_int - 1e-6:
-        return name
-    return None
+    best: tuple[float, float, str] | None = None
+    for e in es:
+        name = VOICE_EMOTION.get(str(e.get("name", "")).lower())
+        if not name:
+            continue
+        z = float(e.get("z", 0.0))
+        intensity = float(e.get("intensity", 0.0))
+        if z >= EMOTION_MIN_Z:
+            cand = (intensity, z, name)
+            if best is None or cand > best:
+                best = cand
+    return best[2] if best else None
 
 
 def acting_direction(x: dict, *, include_timbre: bool, pick_idx: int) -> str:
     """Build English acting direction.
 
-    When include_timbre=False (for reference / embedding conditioning), describes ONLY acting
-    (emotion, delivery style, pace, speaker-relative energy) so timbre never fights the speaker slot.
-    When include_timbre=True (for zero / none voice design), uses full composed prompts if available.
+    When include_timbre=False (for reference / embedding conditioning), prefers LLM-composed
+    `acting_prompts` from compose.py (varied natural-English acting-only directions with zero
+    timbre/gender descriptors that would fight the speaker slot), falling back to structured facts.
+    When include_timbre=True (for zero / none voice design), uses full composed `prompts`.
     """
     if include_timbre and x.get("prompts"):
         prompts = x["prompts"]
         return prompts[pick_idx % len(prompts)]
+    if not include_timbre and x.get("acting_prompts"):
+        act_prompts = x["acting_prompts"]
+        return act_prompts[pick_idx % len(act_prompts)]
 
     emo = clip_emotion(x) or "neutral"
     delivery = str(x.get("delivery") or "").strip().lower()
@@ -320,7 +349,7 @@ def select(rows: list[dict], *, default_lang: str, max_hours_per_lang: float, li
         if dur < 1.0 or dur > 30.0:
             drop("duration outside [1s, 30s]")
             continue
-        vtext = voice_text(x.get("text_tagged") or raw_text)
+        vtext = voice_text(x.get("text_tagged") or raw_text, lang)
         nt = norm_text(raw_text)
         if not vtext or not nt or nt in seen_text[lang]:
             drop("empty or repeated text")
@@ -541,15 +570,26 @@ def main() -> None:
     ap.add_argument("--prompt-max-s", type=float, default=8.0)
     ap.add_argument("--prompt-min-s", type=float, default=2.0)
     ap.add_argument("--edge-db", type=float, default=15.0)
+    ap.add_argument("--audio-prefix-map", action="append", default=[], help="remap OLD=NEW path prefix on audio paths")
     ap.add_argument("--limit", type=int, default=0, help="first N kept clips only (trial)")
     a = ap.parse_args()
+
+    prefix_maps = []
+    for spec in a.audio_prefix_map:
+        if "=" not in spec:
+            raise SystemExit(f"Invalid --audio-prefix-map {spec!r}; expected OLD=NEW")
+        prefix_maps.append(spec.split("=", 1))
 
     rows = []
     for ds_path in a.dataset:
         with open(ds_path) as f:
             for line in f:
                 if line.strip():
-                    rows.append(json.loads(line))
+                    r = json.loads(line)
+                    for old_p, new_p in prefix_maps:
+                        if r.get("audio", "").startswith(old_p):
+                            r["audio"] = new_p + r["audio"][len(old_p):]
+                    rows.append(r)
 
     default_lang = canonical_language(a.default_language, "Italian")
     kept, why = select(rows, default_lang=default_lang, max_hours_per_lang=a.max_hours_per_lang, limit=a.limit)
@@ -589,7 +629,8 @@ def main() -> None:
     # Family key includes language so different dubs of the same episode split consistently by episode family.
     by_item: dict[str, list[dict]] = collections.defaultdict(list)
     for x in kept:
-        by_item[f"{x['_lang']}:{x['source']['item']}"].append(x)
+        item_name = (x.get("source") or {}).get("item") or "item"
+        by_item[f"{x['_lang']}:{item_name}"].append(x)
     eval_items = {k for k in by_item if h32(k.split(":", 1)[1]) % a.eval_every == 0}
 
     if probe:
@@ -606,7 +647,8 @@ def main() -> None:
     for x in kept:
         cid = x["cid"]
         lang = x["_lang"]
-        item = x["source"]["item"]
+        src_obj = x.get("source") or {}
+        item = src_obj.get("item") or "item"
         item_key = f"{lang}:{item}"
         base = {
             "audio": f"audio/{cid}.wav",
@@ -615,7 +657,7 @@ def main() -> None:
             "family": item,
             "clip": cid,
             "item": item,
-            "collection": x["source"].get("collection", ""),
+            "collection": src_obj.get("collection", ""),
             "speaker_cluster": x.get("speaker"),
             "tier": (x.get("quality") or {}).get("tier"),
             "delivery": x.get("delivery"),
@@ -748,44 +790,54 @@ def main() -> None:
         shutil.copyfile(a.probe, os.path.join(a.out, "probe.jsonl"))
         os.chmod(os.path.join(a.out, "probe.jsonl"), 0o600)
     elif not a.probe and evalr:
-        # Auto-build a balanced multilingual probe (up to 4 items/lang across all 4 conditioning layouts).
-        auto_probe = []
+        # Auto-build a balanced multilingual probe (only valid probe speaker_conditions: reference, embedding, zero, none),
+        # interleaved round-robin across all languages so slicing [:16] covers every language evenly.
         ref_wav_by_clip = {
             r["clip"]: (r["prompt_wav"], r["prompt_text"])
             for rs in by_clip.values() for r in rs
             if r["split"] == "eval" and r.get("prompt_wav") and r.get("prompt_text")
         }
+        slot_order = [("FREEFORM", "reference"), ("FREEFORM", "embedding"), ("TTS", "reference"), ("FREEFORM", "vd")]
+        by_lang_slots: dict[str, dict[tuple[str, str], dict]] = {}
         for lg in sorted({r["language"] for r in evalr}):
             lg_tag = lg[:2].lower()
-            lg_eval = [r for r in evalr if r["language"] == lg]
-            picked_slots = set()
-            for r in lg_eval:
-                slot = (r["task"], r["speaker_condition"])
-                if slot in picked_slots:
+            slots_map: dict[tuple[str, str], dict] = {}
+            for r in (x for x in evalr if x["language"] == lg):
+                cond = r["speaker_condition"]
+                if cond not in {"reference", "embedding", "zero", "none"}:
+                    continue
+                slot = (r["task"], "vd" if cond in {"zero", "none"} else cond)
+                if slot in slots_map:
                     continue
                 item_p = {
-                    "pid": f"{lg_tag}-{r['task'].lower()}-{r['speaker_condition']}",
+                    "pid": f"{lg_tag}-{r['task'].lower()}-{cond}",
                     "task": r["task"],
                     "language": lg,
                     "text": r["text"],
-                    "speaker_condition": r["speaker_condition"],
+                    "speaker_condition": cond,
                     "target_wav": r["audio"],
                 }
                 if r.get("instruction"):
                     item_p["instruction"] = r["instruction"]
-                if r["speaker_condition"] == "reference":
+                if cond == "reference":
                     item_p["prompt_wav"] = r["prompt_wav"]
                     item_p["prompt_text"] = r["prompt_text"]
-                elif r["speaker_condition"] == "embedding":
+                elif cond == "embedding":
                     if r["clip"] not in ref_wav_by_clip:
                         continue
                     item_p["prompt_wav"] = ref_wav_by_clip[r["clip"]][0]
                     used.add(item_p["prompt_wav"])
-                auto_probe.append(item_p)
                 used.add(r["audio"])
-                picked_slots.add(slot)
-                if len(picked_slots) >= 4:
+                slots_map[slot] = item_p
+                if len(slots_map) >= len(slot_order):
                     break
+            by_lang_slots[lg] = slots_map
+        auto_probe = [
+            by_lang_slots[lg][slot]
+            for slot in slot_order
+            for lg in sorted(by_lang_slots)
+            if slot in by_lang_slots[lg]
+        ]
         if auto_probe:
             write_jsonl(os.path.join(a.out, "probe.jsonl"), auto_probe)
     for f in os.listdir(os.path.join(a.out, "audio")):

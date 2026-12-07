@@ -2,6 +2,7 @@
 """Single-GPU or torchrun/DDP supervised fine-tuning of fornace-voice-0.5b."""
 import argparse
 from collections import Counter
+import datetime
 import hashlib
 import json
 import math
@@ -160,7 +161,7 @@ def main():
     torch.cuda.set_device(local_rank)
     device = torch.device('cuda', local_rank)
     if world > 1:
-        dist.init_process_group('nccl')
+        dist.init_process_group('nccl', timeout=datetime.timedelta(minutes=45))
     random.seed(config['seed'] + rank)
     np.random.seed(config['seed'] + rank)
     torch.manual_seed(config['seed'] + rank)
@@ -325,6 +326,8 @@ def main():
             with (output / 'probe.jsonl').open('a') as stream:
                 stream.write(json.dumps(record, ensure_ascii=False) + '\n')
             print(json.dumps(record, ensure_ascii=False), flush=True)
+        if world > 1:
+            dist.barrier()
 
     if step == 0:
         measure(0)

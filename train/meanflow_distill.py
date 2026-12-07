@@ -445,13 +445,16 @@ def train(config_path: Path) -> None:
     sft_helper.eval()
     train_manifests = cfg["train_data"] if isinstance(cfg["train_data"], list) else [cfg["train_data"]]
     eval_manifests = cfg["eval_data"] if isinstance(cfg["eval_data"], list) else [cfg["eval_data"]]
+    max_seq = int(cfg.get("max_sequence_length", 512))
     train_ds = TTSDataset(
         train_manifests, network.tokenizer, network.config,
         min_duration=cfg.get("min_duration", 1.0), max_duration=cfg.get("max_duration", 30.0),
+        max_sequence_length=max_seq,
     )
     eval_ds = TTSDataset(
         eval_manifests, network.tokenizer, network.config,
         min_duration=cfg.get("min_duration", 1.0), max_duration=cfg.get("max_duration", 30.0),
+        max_sequence_length=max_seq,
     )
     batch_size = int(cfg.get("batch_size", 8))
     max_frames = int(cfg.get("max_frames_per_batch", 2048))

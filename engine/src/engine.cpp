@@ -244,9 +244,14 @@ std::string level_en_to_zh(const std::string& l) {
 std::string build_english_direction(const char* style, const char* freeform,
                                     const std::string& emotion, const std::string& speed,
                                     const std::string& pitch, const std::string& volume) {
-  if (freeform && freeform[0]) return std::string(freeform);
   std::vector<std::string> parts;
-  if (style && style[0]) parts.push_back(std::string(style));
+  if (freeform && freeform[0]) {
+    std::string base(freeform);
+    while (!base.empty() && (base.back() == ' ' || base.back() == '.')) base.pop_back();
+    if (!base.empty()) parts.push_back(std::move(base));
+  } else if (style && style[0]) {
+    parts.push_back(std::string(style));
+  }
   if (!emotion.empty()) {
     if (emotion == "happy") parts.push_back("warm, cheerful, happy delivery");
     else if (emotion == "sad") parts.push_back("tender, somber, sad delivery");
@@ -255,7 +260,7 @@ std::string build_english_direction(const char* style, const char* freeform,
     else if (emotion == "disgusted") parts.push_back("sharp, disdainful, disgusted delivery");
     else if (emotion == "surprised") parts.push_back("animated, startled, surprised delivery");
     else parts.push_back("natural, calm conversational delivery");
-  } else if (!style || !style[0]) {
+  } else if (parts.empty()) {
     parts.push_back("natural, expressive conversational delivery");
   }
   if (!speed.empty()) {
@@ -283,7 +288,7 @@ std::string build_english_direction(const char* style, const char* freeform,
 
 std::string resolve_target_language(const char* lang) {
   if (!lang || !lang[0]) return "";
-  std::string s(lang);
+  std::string s = trim_lower_ascii(lang);
   if (s == "zh" || s == "zh-cn" || s == "chinese") return "Chinese";
   if (s == "en" || s == "english") return "English";
   if (s == "ja" || s == "japanese") return "Japanese";
@@ -292,7 +297,7 @@ std::string resolve_target_language(const char* lang) {
   if (s == "fr" || s == "french") return "French";
   if (s == "es" || s == "spanish") return "Spanish";
   if (s == "it" || s == "italian") return "Italian";
-  return s;
+  return std::string(lang);
 }
 
 std::string resolve_target_language_for_request(const char* lang, const char* voice_ref) {
@@ -589,7 +594,10 @@ PreparedConditioning prepare_conditioning(const fv_engine_t* eng, const fv_reque
     if ((pc.task == "voice_design" || has_style || pc.task == "ip" || has_ip) && !no_spk_block) {
       pc.use_zero_spk = true;
     }
-    if (pc.task == "freeform" || has_freeform || pc.task == "voice_design" || has_style ||
+    if (pc.task == "ip" || has_ip) {
+      pc.instr = build_structured_instruction(nullptr, nullptr, nullptr, nullptr, nullptr,
+                                              nullptr, has_ip ? req->ip_voice : nullptr, true);
+    } else if (pc.task == "freeform" || has_freeform || pc.task == "voice_design" || has_style ||
         pc.task == "emotion" || !em_en.empty() || pc.task == "basic" || has_prosody) {
       pc.instr = build_english_direction(has_style ? req->style : nullptr,
                                          has_freeform ? req->instruction : nullptr,
@@ -645,6 +653,10 @@ PreparedConditioning prepare_conditioning(const fv_engine_t* eng, const fv_reque
       pc.prompt_lat_ptr = &it->second.prompt_latent;
       pc.prompt_hid_ptr = &it->second.prompt_hidden;
       pc.prompt_text = it->second.text;
+      if (eng->gen.prompt_schema == "english_freeform" &&
+          lang != "Japanese" && lang != "Chinese" && pc.prompt_text.back() != ' ') {
+        pc.prompt_text.push_back(' ');
+      }
     }
   }
   return pc;

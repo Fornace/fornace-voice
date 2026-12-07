@@ -140,9 +140,13 @@ class DenseSFT(nn.Module):
                 hidden, _ = audio.encoder(waveform.to(self.device)[None])
                 mean, scale = hidden.transpose(1, 2).chunk(2, dim=1)
                 std = F.softplus(scale) + 1e-4
-            self.posterior_cache[key] = (mean[0].transpose(0, 1)[:frames].contiguous(),
-                                         std[0].transpose(0, 1)[:frames].contiguous())
-        mean, std = self.posterior_cache[key]
+            self.posterior_cache[key] = (
+                mean[0].transpose(0, 1)[:frames].to(device='cpu', dtype=torch.bfloat16).contiguous(),
+                std[0].transpose(0, 1)[:frames].to(device='cpu', dtype=torch.bfloat16).contiguous(),
+            )
+        mean_cpu, std_cpu = self.posterior_cache[key]
+        mean = mean_cpu.to(self.device, non_blocking=True)
+        std = std_cpu.to(self.device, non_blocking=True)
         return mean + std * torch.randn_like(mean)
 
     def campplus(self, waveform):
