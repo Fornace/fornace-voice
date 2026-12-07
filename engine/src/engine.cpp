@@ -137,80 +137,148 @@ std::string trim_lower_ascii(const char* raw) {
   return s;
 }
 
-std::string normalize_emotion(const char* raw) {
+// Canonical English emotion/prosody normalization for unified v2 English direction prompts.
+std::string normalize_emotion_en(const char* raw) {
   std::string s = trim_lower_ascii(raw);
   if (s.empty()) return "";
   if (s == "\xe9\xab\x98\xe5\x85\xb4" || s == "happy" || s == "joy" || s == "joyful" ||
       s == "cheerful" || s == "amused" || s == "playful" || s == "elated" ||
       s == "felice" || s == "allegro" || s == "allegra" || s == "gioia") {
-    return "\xe9\xab\x98\xe5\x85\xb4";  // 高兴
+    return "happy";
   }
   if (s == "\xe6\x82\xb2\xe4\xbc\xa4" || s == "sad" || s == "sadness" || s == "sorrow" ||
       s == "melancholy" || s == "grief" || s == "triste" || s == "tristezza") {
-    return "\xe6\x82\xb2\xe4\xbc\xa4";  // 悲伤
+    return "sad";
   }
   if (s == "\xe6\x84\xa4\xe6\x80\x92" || s == "angry" || s == "anger" || s == "furious" ||
       s == "mad" || s == "irritated" || s == "arrabbiato" || s == "arrabbiata" || s == "rabbia") {
-    return "\xe6\x84\xa4\xe6\x80\x92";  // 愤怒
+    return "angry";
   }
   if (s == "\xe6\x81\x90\xe6\x83\xa7" || s == "fear" || s == "fearful" || s == "afraid" ||
       s == "scared" || s == "terrified" || s == "anxious" || s == "paura" ||
       s == "spaventato" || s == "spaventata") {
-    return "\xe6\x81\x90\xe6\x83\xa7";  // 恐惧
+    return "fearful";
   }
   if (s == "\xe5\x8e\x8c\xe6\x81\xb6" || s == "disgust" || s == "disgusted" || s == "contempt" ||
       s == "disprezzo" || s == "disgusto") {
-    return "\xe5\x8e\x8c\xe6\x81\xb6";  // 厌恶
+    return "disgusted";
   }
   if (s == "\xe6\x83\x8a\xe8\xae\xb6" || s == "surprise" || s == "surprised" || s == "shocked" ||
       s == "astonished" || s == "sorpreso" || s == "sorpresa") {
-    return "\xe6\x83\x8a\xe8\xae\xb6";  // 惊讶
+    return "surprised";
   }
   if (s == "\xe4\xb8\xad\xe6\x80\xa7" || s == "neutral" || s == "calm" || s == "even" ||
       s == "matter-of-fact" || s == "neutro" || s == "neutra" || s == "calmo" || s == "calma") {
-    return "\xe4\xb8\xad\xe6\x80\xa7";  // 中性
+    return "neutral";
   }
   throw std::runtime_error(
       "fv_synthesize: unknown emotion '" + std::string(raw) +
       "' (happy, sad, angry, fearful, disgusted, surprised, neutral)");
 }
 
-std::string normalize_speed(const char* raw) {
+std::string normalize_speed_en(const char* raw) {
   std::string s = trim_lower_ascii(raw);
   if (s.empty()) return "";
   if (s == "\xe6\x85\xa2\xe9\x80\x9f" || s == "\xe6\x85\xa2" || s == "slow" || s == "low" ||
       s == "unhurried" || s == "lento" || s == "lenta") {
-    return "\xe6\x85\xa2\xe9\x80\x9f";  // 慢速
+    return "slow";
   }
   if (s == "\xe4\xb8\xad\xe9\x80\x9f" || s == "\xe4\xb8\xad" || s == "medium" || s == "normal" ||
       s == "moderate" || s == "medio" || s == "media" || s == "normale") {
-    return "\xe4\xb8\xad\xe9\x80\x9f";  // 中速
+    return "medium";
   }
   if (s == "\xe5\xbf\xab\xe9\x80\x9f" || s == "\xe5\xbf\xab" || s == "fast" || s == "high" ||
       s == "quick" || s == "brisk" || s == "rapid" || s == "veloce" || s == "rapido" || s == "rapida") {
-    return "\xe5\xbf\xab\xe9\x80\x9f";  // 快速
+    return "fast";
   }
   throw std::runtime_error(
       "fv_synthesize: unknown speed '" + std::string(raw) + "' (slow, medium, fast)");
 }
 
-std::string normalize_level(const char* raw, const char* field_name) {
+std::string normalize_level_en(const char* raw, const char* field_name) {
   std::string s = trim_lower_ascii(raw);
   if (s.empty()) return "";
   if (s == "\xe4\xbd\x8e" || s == "low" || s == "deep" || s == "quiet" || s == "soft" ||
       s == "basso" || s == "bassa" || s == "piano") {
-    return "\xe4\xbd\x8e";  // 低
+    return "low";
   }
   if (s == "\xe4\xb8\xad" || s == "medium" || s == "normal" || s == "moderate" ||
       s == "medio" || s == "media" || s == "normale") {
-    return "\xe4\xb8\xad";  // 中
+    return "medium";
   }
   if (s == "\xe9\xab\x98" || s == "high" || s == "bright" || s == "loud" ||
       s == "alto" || s == "alta" || s == "forte") {
-    return "\xe9\xab\x98";  // 高
+    return "high";
   }
   throw std::runtime_error(std::string("fv_synthesize: unknown ") + field_name + " '" +
                            std::string(raw) + "' (low, medium, high)");
+}
+
+std::string emotion_en_to_zh(const std::string& e) {
+  if (e == "happy") return "\xe9\xab\x98\xe5\x85\xb4";
+  if (e == "sad") return "\xe6\x82\xb2\xe4\xbc\xa4";
+  if (e == "angry") return "\xe6\x84\xa4\xe6\x80\x92";
+  if (e == "fearful") return "\xe6\x81\x90\xe6\x83\xa7";
+  if (e == "disgusted") return "\xe5\x8e\x8c\xe6\x81\xb6";
+  if (e == "surprised") return "\xe6\x83\x8a\xe8\xae\xb6";
+  if (e == "neutral") return "\xe4\xb8\xad\xe6\x80\xa7";
+  return "";
+}
+
+std::string speed_en_to_zh(const std::string& s) {
+  if (s == "slow") return "\xe6\x85\xa2\xe9\x80\x9f";
+  if (s == "medium") return "\xe4\xb8\xad\xe9\x80\x9f";
+  if (s == "fast") return "\xe5\xbf\xab\xe9\x80\x9f";
+  return "";
+}
+
+std::string level_en_to_zh(const std::string& l) {
+  if (l == "low") return "\xe4\xbd\x8e";
+  if (l == "medium") return "\xe4\xb8\xad";
+  if (l == "high") return "\xe9\xab\x98";
+  return "";
+}
+
+// Compile explicit acting/prosody controls into one natural English direction string
+// matching the v2 8-language manifest contract (zero Chinese keys, zero basic task).
+std::string build_english_direction(const char* style, const char* freeform,
+                                    const std::string& emotion, const std::string& speed,
+                                    const std::string& pitch, const std::string& volume) {
+  if (freeform && freeform[0]) return std::string(freeform);
+  std::vector<std::string> parts;
+  if (style && style[0]) parts.push_back(std::string(style));
+  if (!emotion.empty()) {
+    if (emotion == "happy") parts.push_back("warm, cheerful, happy delivery");
+    else if (emotion == "sad") parts.push_back("tender, somber, sad delivery");
+    else if (emotion == "angry") parts.push_back("firm, intense, angry delivery");
+    else if (emotion == "fearful") parts.push_back("tense, anxious, fearful delivery");
+    else if (emotion == "disgusted") parts.push_back("sharp, disdainful, disgusted delivery");
+    else if (emotion == "surprised") parts.push_back("animated, startled, surprised delivery");
+    else parts.push_back("natural, calm conversational delivery");
+  } else if (!style || !style[0]) {
+    parts.push_back("natural, expressive conversational delivery");
+  }
+  if (!speed.empty()) {
+    if (speed == "fast") parts.push_back("brisk pace");
+    else if (speed == "slow") parts.push_back("unhurried, slow pace");
+    else parts.push_back("medium pace");
+  }
+  if (!pitch.empty() && pitch != "medium") {
+    parts.push_back(pitch == "high" ? "elevated pitch inflection" : "lower pitch inflection");
+  }
+  if (!volume.empty() && volume != "medium") {
+    parts.push_back(volume == "high" ? "high vocal energy" : "soft, restrained energy");
+  }
+  std::string out;
+  for (size_t i = 0; i < parts.size(); ++i) {
+    if (i > 0) out += ", ";
+    out += parts[i];
+  }
+  if (!out.empty()) {
+    out[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(out[0])));
+    if (out.back() != '.' && out.back() != '!' && out.back() != '?') out.push_back('.');
+  }
+  return out;
 }
 
 std::string resolve_target_language(const char* lang) {
@@ -331,7 +399,7 @@ GenerationSettings load_generation_settings(const std::string& model_dir) {
       "sample_rate", "cfg_scale", "flow_steps", "sigma", "temperature",
       "sway_sampling_coef", "use_epss", "max_decode_steps", "max_cache_len",
       "stop_threshold", "min_decode_steps", "silence_frame_seconds",
-      "silence_threshold", "silence_tail_seconds", "meanflow"};
+      "silence_threshold", "silence_tail_seconds", "meanflow", "prompt_schema"};
   for (const auto& kv : root->obj) {
     bool known = false;
     for (const char* key : kKeys) {
@@ -416,6 +484,14 @@ GenerationSettings load_generation_settings(const std::string& model_dir) {
     }
   }
 
+  if (Json::Ptr ps = root->get("prompt_schema")) {
+    if (!ps->is_str() || (ps->str != "legacy_zh" && ps->str != "english_freeform")) {
+      throw std::runtime_error(
+          "generation.json: 'prompt_schema' must be 'legacy_zh' or 'english_freeform'");
+    }
+    g.prompt_schema = ps->str;
+  }
+
   if (g.sample_rate != 44100) {
     throw std::runtime_error("generation.json: sample_rate=" + std::to_string(g.sample_rate) +
                              " is unsupported by the 44100 Hz native AudioVAE decoder");
@@ -472,6 +548,106 @@ void fill_generation(fv_generation_t* out, const GenerationSettings& g,
   out->silence_threshold = g.silence_threshold;
   out->silence_tail_seconds = g.silence_tail_seconds;
   out->applied_decode_steps = applied_decode_steps;
+}
+
+struct PreparedConditioning {
+  std::string task;
+  std::string prompt;
+  std::string instr;
+  bool use_zero_spk = false;
+  const mx::array* spk_proj_ptr = nullptr;
+  const mx::array* prompt_lat_ptr = nullptr;
+  const mx::array* prompt_hid_ptr = nullptr;
+  std::string prompt_text;
+};
+
+// Single canonical prompt + speaker-conditioning resolver shared by non-streaming, streaming,
+// expressive, and lockstep paths. Owns all constructed strings cleanly with zero lifetime UB.
+PreparedConditioning prepare_conditioning(const fv_engine_t* eng, const fv_request_t* req) {
+  PreparedConditioning pc;
+  pc.task = resolve_task(req->task);
+  pc.prompt = "Please generate speech based on the following description.\n";
+  const std::string lang = resolve_target_language_for_request(req->language_id, req->voice_ref);
+  if (!lang.empty() && pc.task != "dialect") {
+    pc.prompt += "Target language: " + lang + ".\n";
+  }
+
+  const bool no_spk_block = req->speaker_slot == FV_SPEAKER_NONE;
+  pc.use_zero_spk = req->speaker_slot == FV_SPEAKER_ZERO;
+  const bool has_freeform = (req->instruction && req->instruction[0]);
+  const bool has_ip = (req->ip_voice && req->ip_voice[0]);
+  const bool has_style = (req->style && req->style[0]);
+  const bool has_dialect = (req->dialect && req->dialect[0]);
+  const std::string em_en = normalize_emotion_en(req->emotion);
+  const std::string sp_en = normalize_speed_en(req->speed);
+  const std::string pi_en = normalize_level_en(req->pitch, "pitch");
+  const std::string vo_en = normalize_level_en(req->volume, "volume");
+  const bool has_prosody = !sp_en.empty() || !pi_en.empty() || !vo_en.empty();
+
+  if (eng->gen.prompt_schema == "english_freeform") {
+    // Unified v2 English direction contract: zero basic task, zero Chinese JSON keys/values.
+    if ((pc.task == "voice_design" || has_style || pc.task == "ip" || has_ip) && !no_spk_block) {
+      pc.use_zero_spk = true;
+    }
+    if (pc.task == "freeform" || has_freeform || pc.task == "voice_design" || has_style ||
+        pc.task == "emotion" || !em_en.empty() || pc.task == "basic" || has_prosody) {
+      pc.instr = build_english_direction(has_style ? req->style : nullptr,
+                                         has_freeform ? req->instruction : nullptr,
+                                         em_en, sp_en, pi_en, vo_en);
+    } else if (pc.task == "dialect" || has_dialect) {
+      pc.instr = build_structured_instruction(req->dialect, nullptr, nullptr, nullptr, nullptr,
+                                              nullptr, nullptr, true);
+    }
+  } else {
+    // Legacy v1 checkpoint contract (20261207b): Chinese structured JSON + English freeform.
+    const bool has_basic_legacy = pc.task == "basic" || has_prosody;
+    std::string sp_zh = speed_en_to_zh(sp_en);
+    std::string pi_zh = level_en_to_zh(pi_en);
+    std::string vo_zh = level_en_to_zh(vo_en);
+    const std::string em_zh = emotion_en_to_zh(em_en);
+    if (has_basic_legacy) {
+      if (sp_zh.empty()) sp_zh = "\xe4\xb8\xad\xe9\x80\x9f";  // 中速
+      if (pi_zh.empty()) pi_zh = "\xe4\xb8\xad";              // 中
+      if (vo_zh.empty()) vo_zh = "\xe4\xb8\xad";              // 中
+    }
+    if (pc.task == "freeform" || has_freeform) {
+      pc.instr = req->instruction ? req->instruction : "";
+    } else if (pc.task == "dialect" || has_dialect) {
+      pc.instr = build_structured_instruction(req->dialect, nullptr, nullptr, nullptr, nullptr,
+                                              nullptr, nullptr, true);
+    } else if (pc.task == "ip" || has_ip || pc.task == "voice_design" || has_style ||
+               pc.task == "emotion" || !em_zh.empty() || has_basic_legacy) {
+      if ((pc.task == "ip" || has_ip || pc.task == "voice_design" || has_style) && !no_spk_block) {
+        pc.use_zero_spk = true;
+      }
+      pc.instr = build_structured_instruction(
+          nullptr,
+          has_style ? req->style : nullptr,
+          has_basic_legacy ? sp_zh.c_str() : nullptr,
+          has_basic_legacy ? pi_zh.c_str() : nullptr,
+          has_basic_legacy ? vo_zh.c_str() : nullptr,
+          !em_zh.empty() ? em_zh.c_str() : nullptr,
+          has_ip ? req->ip_voice : nullptr,
+          false);
+    }
+  }
+
+  const bool want_prompt_latent = (req->use_prompt_latent == FV_PROMPT_LATENT_DEFAULT)
+                                      ? pc.instr.empty()
+                                      : (req->use_prompt_latent != 0);
+  if (req->voice_ref && req->voice_ref[0] && !pc.use_zero_spk) {
+    auto it = eng->voices.find(req->voice_ref);
+    if (it == eng->voices.end()) {
+      throw std::runtime_error(std::string("Unknown cached voice_ref: ") + req->voice_ref);
+    }
+    if (!no_spk_block) pc.spk_proj_ptr = &it->second.spk_proj;
+    if (want_prompt_latent && !it->second.text.empty()) {
+      pc.prompt_lat_ptr = &it->second.prompt_latent;
+      pc.prompt_hid_ptr = &it->second.prompt_hidden;
+      pc.prompt_text = it->second.text;
+    }
+  }
+  return pc;
 }
 
 }  // namespace
@@ -618,78 +794,15 @@ static int fv_synthesize_impl(fv_engine_t* eng, const fv_request_t* req, int emi
       throw std::runtime_error("fv_synthesize: max_decode_steps must be >= 1");
     }
 
-    const std::string task = resolve_task(req->task);
     double t_start = fornace_voice::now_ms();
-    std::string prompt = "Please generate speech based on the following description.\n";
-    std::string lang = resolve_target_language_for_request(req->language_id, req->voice_ref);
-    if (!lang.empty() && task != "dialect") {
-      prompt += "Target language: " + lang + ".\n";
-    }
-
-    std::string instr;
-    const bool no_spk_block = req->speaker_slot == FV_SPEAKER_NONE;
-    bool use_zero_spk = req->speaker_slot == FV_SPEAKER_ZERO;
-    const bool has_freeform = (req->instruction && req->instruction[0]);
-    const bool has_ip = (req->ip_voice && req->ip_voice[0]);
-    const bool has_style = (req->style && req->style[0]);
-    const std::string norm_emotion = normalize_emotion(req->emotion);
-    std::string norm_speed = normalize_speed(req->speed);
-    std::string norm_pitch = normalize_level(req->pitch, "pitch");
-    std::string norm_volume = normalize_level(req->volume, "volume");
-    const bool has_basic =
-        task == "basic" || !norm_speed.empty() || !norm_pitch.empty() || !norm_volume.empty();
-    if (has_basic) {
-      if (norm_speed.empty()) norm_speed = "\xe4\xb8\xad\xe9\x80\x9f";  // 中速
-      if (norm_pitch.empty()) norm_pitch = "\xe4\xb8\xad";              // 中
-      if (norm_volume.empty()) norm_volume = "\xe4\xb8\xad";            // 中
-    }
-
-    if (task == "freeform" || has_freeform) {
-      instr = req->instruction ? req->instruction : "";
-    } else if (task == "dialect" || (req->dialect && req->dialect[0])) {
-      instr = build_structured_instruction(req->dialect, nullptr, nullptr, nullptr, nullptr,
-                                           nullptr, nullptr, true);
-    } else if (task == "ip" || has_ip || task == "voice_design" || has_style ||
-               task == "emotion" || !norm_emotion.empty() || has_basic) {
-      if ((task == "ip" || has_ip || task == "voice_design" || has_style) && !no_spk_block) {
-        use_zero_spk = true;
-      }
-      instr = build_structured_instruction(
-          nullptr,
-          has_style ? req->style : nullptr,
-          has_basic ? norm_speed.c_str() : nullptr,
-          has_basic ? norm_pitch.c_str() : nullptr,
-          has_basic ? norm_volume.c_str() : nullptr,
-          !norm_emotion.empty() ? norm_emotion.c_str() : nullptr,
-          has_ip ? req->ip_voice : nullptr,
-          false);
-    }
-
-    // Directed tasks (freeform, emotion, basic, voice_design, ip, dialect) were trained without
-    // <audioPatch> reference latents: keeping prompt_latent active lets the cached 5-9 s clip
-    // override the requested delivery. Default to prompt_latent only on undirected TTS; explicit
-    // 0 (--speaker-only / --no-prompt-latent) or 1 (--keep-prompt-latent) always wins.
-    const bool want_prompt_latent = (req->use_prompt_latent == FV_PROMPT_LATENT_DEFAULT)
-                                        ? instr.empty()
-                                        : (req->use_prompt_latent != 0);
-
-    const mx::array* spk_proj_ptr = nullptr;
-    const mx::array* prompt_lat_ptr = nullptr;
-    const mx::array* prompt_hid_ptr = nullptr;
-    std::string prompt_text;
-    if (req->voice_ref && req->voice_ref[0] && !use_zero_spk) {
-      auto it = eng->voices.find(req->voice_ref);
-      if (it == eng->voices.end()) {
-        fornace_voice::set_err(err_buf, err_cap, std::string("Unknown cached voice_ref: ") + req->voice_ref);
-        return 0;
-      }
-      if (!no_spk_block) spk_proj_ptr = &it->second.spk_proj;
-      if (want_prompt_latent && !it->second.text.empty()) {
-        prompt_lat_ptr = &it->second.prompt_latent;
-        prompt_hid_ptr = &it->second.prompt_hidden;
-        prompt_text = it->second.text;
-      }
-    }
+    PreparedConditioning pc = prepare_conditioning(eng, req);
+    const std::string& prompt = pc.prompt;
+    const std::string& instr = pc.instr;
+    const bool use_zero_spk = pc.use_zero_spk;
+    const mx::array* spk_proj_ptr = pc.spk_proj_ptr;
+    const mx::array* prompt_lat_ptr = pc.prompt_lat_ptr;
+    const mx::array* prompt_hid_ptr = pc.prompt_hid_ptr;
+    std::string& prompt_text = pc.prompt_text;
     if (prepare_only) {
 #ifdef FORNACE_VOICE_CPU_ONLY
       if (req->text && *req->text) {
@@ -1705,8 +1818,10 @@ int fv_synthesize_clauses_lockstep_stream(
     const size_t N = clause_reqs.size();
 
     // Validate uniform streaming-compatible parameters and prepare all PromptInputs.
+    const int default_flow_steps =
+        (eng->flow.has_meanflow() && g.flow_steps < 2) ? 2 : g.flow_steps;
     const float cfg_scale0 = resolve_float(clause_reqs[0].cfg_scale, g.cfg_scale);
-    const int flow_steps0 = resolve_int(clause_reqs[0].flow_steps, g.flow_steps);
+    const int flow_steps0 = resolve_int(clause_reqs[0].flow_steps, default_flow_steps);
     const float sigma0 = resolve_float(clause_reqs[0].sigma, g.sigma);
     const float temperature0 = resolve_float(clause_reqs[0].temperature, g.temperature);
     const int requested_max_steps0 = resolve_int(clause_reqs[0].max_decode_steps, g.max_decode_steps);
@@ -1726,81 +1841,18 @@ int fv_synthesize_clauses_lockstep_stream(
       const fv_request_t* req = &clause_reqs[i];
       if (!req->text || !req->text[0]) return -1;
       if (resolve_float(req->cfg_scale, g.cfg_scale) != cfg_scale0) return -1;
-      if (resolve_int(req->flow_steps, g.flow_steps) != flow_steps0) return -1;
+      if (resolve_int(req->flow_steps, default_flow_steps) != flow_steps0) return -1;
       if (resolve_float(req->temperature, g.temperature) > 0.0f) return -1;
 
       const auto frags = fornace_voice::split_text(req->text, kMaxTextUnits);
       if (frags.size() != 1) return -1;
 
-      const std::string task = resolve_task(req->task);
-      std::string prompt = "Please generate speech based on the following description.\n";
-      std::string lang = resolve_target_language_for_request(req->language_id, req->voice_ref);
-      if (!lang.empty() && task != "dialect") {
-        prompt += "Target language: " + lang + ".\n";
-      }
-
-      std::string instr;
-      const bool no_spk_block = req->speaker_slot == FV_SPEAKER_NONE;
-      bool use_zero_spk = req->speaker_slot == FV_SPEAKER_ZERO;
-      const bool has_freeform = (req->instruction && req->instruction[0]);
-      const bool has_ip = (req->ip_voice && req->ip_voice[0]);
-      const bool has_style = (req->style && req->style[0]);
-      const bool has_voice_ref = (req->voice_ref && req->voice_ref[0]);
-      const std::string norm_emotion = normalize_emotion(req->emotion);
-      std::string norm_speed = normalize_speed(req->speed);
-      std::string norm_pitch = normalize_level(req->pitch, "pitch");
-      std::string norm_volume = normalize_level(req->volume, "volume");
-      const bool has_basic =
-          task == "basic" || !norm_speed.empty() || !norm_pitch.empty() || !norm_volume.empty();
-      if (has_basic) {
-        if (norm_speed.empty()) norm_speed = "\xe4\xb8\xad\xe9\x80\x9f";
-        if (norm_pitch.empty()) norm_pitch = "\xe4\xb8\xad";
-        if (norm_volume.empty()) norm_volume = "\xe4\xb8\xad";
-      }
-
-      if (task == "freeform" || has_freeform) {
-        instr = req->instruction ? req->instruction : "";
-      } else if (task == "dialect" || (req->dialect && req->dialect[0])) {
-        instr = build_structured_instruction(req->dialect, nullptr, nullptr, nullptr, nullptr,
-                                             nullptr, nullptr, true);
-      } else if (task == "ip" || has_ip || task == "voice_design" || has_style ||
-                 task == "emotion" || !norm_emotion.empty() || has_basic) {
-        if ((task == "ip" || has_ip || task == "voice_design" || has_style) && !no_spk_block) {
-          use_zero_spk = true;
-        }
-        instr = build_structured_instruction(
-            nullptr, has_style ? req->style : nullptr,
-            has_basic ? norm_speed.c_str() : nullptr,
-            has_basic ? norm_pitch.c_str() : nullptr,
-            has_basic ? norm_volume.c_str() : nullptr,
-            !norm_emotion.empty() ? norm_emotion.c_str() : nullptr,
-            has_ip ? req->ip_voice : nullptr, false);
-      }
-
-      const bool want_prompt_latent = (req->use_prompt_latent == FV_PROMPT_LATENT_DEFAULT)
-                                          ? instr.empty()
-                                          : (req->use_prompt_latent != 0);
-      const mx::array* spk_proj_ptr = nullptr;
-      const mx::array* prompt_lat_ptr = nullptr;
-      const mx::array* prompt_hid_ptr = nullptr;
-      std::string prompt_text;
-      if (has_voice_ref && !use_zero_spk) {
-        auto it = eng->voices.find(req->voice_ref);
-        if (it == eng->voices.end()) {
-          fornace_voice::set_err(err_buf, err_cap, std::string("Unknown cached voice_ref: ") + req->voice_ref);
-          return 0;
-        }
-        if (!no_spk_block) spk_proj_ptr = &it->second.spk_proj;
-        if (want_prompt_latent && !it->second.text.empty()) {
-          prompt_lat_ptr = &it->second.prompt_latent;
-          prompt_hid_ptr = &it->second.prompt_hidden;
-          prompt_text = it->second.text;
-        }
-      }
+      PreparedConditioning pc = prepare_conditioning(eng, req);
 
       ClausePlan pl;
-      pl.pin = eng->llm.prepare_input_embed(prompt, frags[0], instr, spk_proj_ptr, use_zero_spk,
-                                            prompt_lat_ptr, prompt_hid_ptr, prompt_text);
+      pl.pin = eng->llm.prepare_input_embed(pc.prompt, frags[0], pc.instr, pc.spk_proj_ptr,
+                                            pc.use_zero_spk, pc.prompt_lat_ptr, pc.prompt_hid_ptr,
+                                            pc.prompt_text);
       const int budget = g.max_cache_len - static_cast<int>(pl.pin.input_ids.size());
       if (budget < 1) return -1;
       int ms = resolve_int(req->max_decode_steps, g.max_decode_steps);

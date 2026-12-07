@@ -45,8 +45,15 @@ def main():
     configure_training(network, saved['config'])
     restore_parameters(network, saved['trainable'])
     output = export_network(network, directory, args.output)
+    base_gen = Path(directory) / 'generation.json'
+    if base_gen.is_file():
+        gen = json.loads(base_gen.read_text())
+        if saved['config'].get('prompt_schema'):
+            gen['prompt_schema'] = saved['config']['prompt_schema']
+        (output / 'generation.json').write_text(json.dumps(gen, indent=2) + '\n')
     (output / 'sft_provenance.json').write_text(json.dumps(
         {'base_model': saved['config']['model_path'], 'mode': saved['config']['mode'],
+         'prompt_schema': saved['config'].get('prompt_schema', 'legacy_zh'),
          'step': saved['progress']['step']}, indent=2))
     print(f'Exported inference model to {output}')
 

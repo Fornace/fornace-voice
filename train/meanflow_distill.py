@@ -196,7 +196,16 @@ class _MeanFlowCFMAdapter(torch.nn.Module):
         )
 
 
-def export_meanflow_checkpoint(network, student_mf: MeanFlowDiT, model_dir: str, out_dir: Path, meta: dict):
+def export_meanflow_checkpoint(
+    network,
+    student_mf: MeanFlowDiT,
+    model_dir: str,
+    out_dir: Path,
+    meta: dict,
+    *,
+    target_steps: int = 2,
+    export_cfg_scale: float = 1.65,
+):
     """Export full fornace-voice model with MeanFlow student FlowDiT weights (ready for C++ engine).
 
     Note: export_network converts network to bf16 and sets use_cache=True, so call only at
@@ -215,13 +224,62 @@ def export_meanflow_checkpoint(network, student_mf: MeanFlowDiT, model_dir: str,
         gen = json.loads((Path(model_dir) / "generation.json").read_text())
     else:
         gen = {}
-    gen["flow_steps"] = 1
-    gen["meanflow"] = {"steps": 1, "fallback_steps": 2, "omega_convention": "cfg/(1+cfg)"}
+    gen["flow_steps"] = int(target_steps)
+    gen["cfg_scale"] = float(export_cfg_scale)
+    gen["meanflow"] = {
+        "steps": int(target_steps),
+        "fallback_steps": 2,
+        "omega_convention": "cfg/(1+cfg)",
+    }
     gen_path.write_text(json.dumps(gen, indent=2) + "\n")
     sft_prov = Path(model_dir) / "sft_provenance.json"
     if sft_prov.is_file():
         (out_dir / "sft_provenance.json").write_text(sft_prov.read_text())
     (out_dir / "meanflow_provenance.json").write_text(json.dumps(meta, indent=2) + "\n")
+
+
+def build_balanced_batches(dataset, *, batch_size: int, max_frames: int, seed: int, stratify_by_task: bool = False):
+    """Build language-balanced, frame-capped index batches (no OOM on long clips, no single-language skew)."""
+    import random
+
+    rng = random.Random(seed)
+    buckets: dict[tuple, list[int]] = {}
+    for idx, row in enumerate(dataset.rows):
+        lang = row.get("language") or "unconditioned"
+        key = (lang, str(row.get("task", "tts")).upper(), row.get("speaker_condition", "")) if stratify_by_task else (lang,)
+        buckets.setdefault(key, []).append(idx)
+    keys = sorted(buckets)
+    for k in keys:
+        rng.shuffle(buckets[k])
+
+    # Round-robin interleave across buckets so every slice covers all languages/layouts evenly.
+    ordered: list[int] = []
+    pos = {k: 0 for k in keys}
+    while True:
+        progressed = False
+        for k in keys:
+            p = pos[k]
+            if p < len(buckets[k]):
+                ordered.append(buckets[k][p])
+                pos[k] = p + 1
+                progressed = True
+        if not progressed:
+            break
+
+    batches: list[list[int]] = []
+    cur: list[int] = []
+    cur_frames = 0
+    for idx in ordered:
+        frames = int(dataset.rows[idx].get("_steps", 1))
+        if cur and (len(cur) >= batch_size or cur_frames + frames > max_frames):
+            batches.append(cur)
+            cur = []
+            cur_frames = 0
+        cur.append(idx)
+        cur_frames += frames
+    if cur:
+        batches.append(cur)
+    return batches
 
 
 def save_meanflow_snapshot(student_mf: MeanFlowDiT, out_path: Path, meta: dict):
@@ -395,11 +453,12 @@ def train(config_path: Path) -> None:
         eval_manifests, network.tokenizer, network.config,
         min_duration=cfg.get("min_duration", 1.0), max_duration=cfg.get("max_duration", 30.0),
     )
-    train_loader = DataLoader(train_ds, batch_size=int(cfg.get("batch_size", 8)),
-                              shuffle=True, num_workers=int(cfg.get("num_workers", 4)),
-                              collate_fn=identity_collate)
-    eval_loader = DataLoader(eval_ds, batch_size=int(cfg.get("batch_size", 8)),
-                             shuffle=False, num_workers=2, collate_fn=identity_collate)
+    batch_size = int(cfg.get("batch_size", 8))
+    max_frames = int(cfg.get("max_frames_per_batch", 2048))
+    seed = int(cfg.get("seed", 42))
+    target_steps = int(cfg.get("target_steps", 2))
+    export_cfg_scale = float(cfg.get("export_cfg_scale", 1.65))
+    select_metric = f"step{target_steps}_vs_step10_mse"
 
     lr = float(cfg.get("learning_rate", 1e-4))
     min_lr = float(cfg.get("min_learning_rate", 1e-5))
@@ -414,6 +473,8 @@ def train(config_path: Path) -> None:
     (out_root / "data_summary.json").write_text(json.dumps({
         "train_rows": len(train_ds),
         "eval_rows": len(eval_ds),
+        "target_steps": target_steps,
+        "select_metric": select_metric,
         "model_dir": model_dir,
         "vae_trunks": getattr(network, "vae_trunks", {}),
     }, indent=2) + "\n")
@@ -422,13 +483,15 @@ def train(config_path: Path) -> None:
                             weight_decay=float(cfg.get("weight_decay", 0.01)),
                             betas=(0.9, 0.95))
 
-    # Cache bounded held-out conditioning batches for fast deterministic parity tracking.
+    # Cache stratified held-out conditioning batches covering all languages and conditioning layouts.
+    eval_batches = build_balanced_batches(
+        eval_ds, batch_size=batch_size, max_frames=max_frames, seed=seed, stratify_by_task=True
+    )[: int(cfg.get("eval_max_batches", 16))]
+    eval_loader = DataLoader(eval_ds, batch_sampler=eval_batches, num_workers=2, collate_fn=identity_collate)
     eval_pairs = []
-    for i, batch in enumerate(eval_loader):
+    for batch in eval_loader:
         c_e, _, h_e, _ = extract_flow_conditioning(sft_helper, batch)
         eval_pairs.append((c_e.cpu(), h_e.cpu()))
-        if i + 1 >= int(cfg.get("eval_max_batches", 16)):
-            break
 
     train_log = (out_root / "train.jsonl").open("a")
     heldout_log = (out_root / "heldout.jsonl").open("a")
@@ -446,8 +509,19 @@ def train(config_path: Path) -> None:
     best_ema_state = None
 
     step = 0
+    epoch = 0
     t_start = time.time()
     while step < max_steps:
+        train_batches = build_balanced_batches(
+            train_ds, batch_size=batch_size, max_frames=max_frames, seed=seed + epoch, stratify_by_task=False
+        )
+        train_loader = DataLoader(
+            train_ds,
+            batch_sampler=train_batches,
+            num_workers=int(cfg.get("num_workers", 4)),
+            collate_fn=identity_collate,
+        )
+        epoch += 1
         for batch in train_loader:
             if step >= max_steps:
                 break
@@ -514,8 +588,8 @@ def train(config_path: Path) -> None:
                     ema_mf, snap_path,
                     {"base_model": cfg["model_path"], "step": step, "eval": ev},
                 )
-                if ev.get("step1_vs_step10_mse", float("inf")) < best_mse:
-                    best_mse = ev["step1_vs_step10_mse"]
+                if ev.get(select_metric, float("inf")) < best_mse:
+                    best_mse = ev[select_metric]
                     best_step = step
                     best_eval = ev
                     best_ema_state = {k: v.detach().cpu().clone() for k, v in ema_mf.state_dict().items()}
@@ -563,9 +637,13 @@ def train(config_path: Path) -> None:
             "base_model": cfg["model_path"],
             "best_step": best_step,
             "final_step": step,
+            "target_steps": target_steps,
+            "select_metric": select_metric,
             "eval": best_eval,
             "probe": probe_summary,
         },
+        target_steps=target_steps,
+        export_cfg_scale=export_cfg_scale,
     )
     print(f"[export] wrote C++20/MLX MeanFlow release weights to {export_dir}", flush=True)
 
@@ -618,16 +696,21 @@ def finalize_snapshot(config_path: Path, snapshot_path: Path) -> None:
             network.flowloss.cfm = orig_cfm
         (out_root / "probe.jsonl").write_text(json.dumps(probe_summary, indent=2) + "\n")
 
+    target_steps = int(cfg.get("target_steps", 2))
+    export_cfg_scale = float(cfg.get("export_cfg_scale", 1.65))
     export_dir = out_root / f"export-meanflow-step_{best_step:08d}"
     export_meanflow_checkpoint(
         network, copy.deepcopy(ema_mf), model_dir, export_dir,
         {
             "base_model": cfg["model_path"],
             "best_step": best_step,
+            "target_steps": target_steps,
             "snapshot": str(snapshot_path),
             "eval": meta.get("eval", {}),
             "probe": probe_summary,
         },
+        target_steps=target_steps,
+        export_cfg_scale=export_cfg_scale,
     )
     print(f"[export] wrote C++20/MLX MeanFlow release weights to {export_dir}", flush=True)
 

@@ -392,7 +392,7 @@ extern "C" int fv_cond_stream_step_f32(fv_cond_stream_t* s, const float* cond_89
     s->flow_ms += fornace_voice::now_ms() - t0;
 
     s->lat_hist = sampled;
-    const int cur_step = s->step++;
+    [[maybe_unused]] const int cur_step = s->step++;
 
 #ifdef FORNACE_VOICE_CPU_ONLY
     if (s->use_async_vae && s->async_vae) {

@@ -79,6 +79,8 @@ def resolve_row(row, directory):
         default = 'none'
     elif reference:
         default = 'reference'
+    elif row.get('speaker_embedding'):
+        default = 'embedding'
     elif task == 'FREEFORM':
         default = 'none'
     elif task == 'IP':
@@ -86,14 +88,19 @@ def resolve_row(row, directory):
     else:
         default = 'target'
     condition = row.setdefault('speaker_condition', default)
-    if condition not in {'none', 'zero', 'target', 'reference'}:
-        raise ValueError('speaker_condition must be none, zero, target or reference')
+    if condition not in {'none', 'zero', 'target', 'reference', 'embedding'}:
+        raise ValueError('speaker_condition must be none, zero, target, reference or embedding')
     if task in {'VOICE_DESIGN', 'STYLE'} and (condition not in ('none', 'zero') or reference):
         raise ValueError('Voice Design takes no speaker (none) or the zero speaker slot used at inference (zero)')
     if condition == 'reference' and not reference:
         raise ValueError('reference speaker conditioning requires prompt_wav')
-    if row.get('speaker_embedding') and condition not in {'target', 'reference'}:
-        raise ValueError('speaker_embedding requires target or reference speaker_condition')
+    if condition == 'embedding':
+        if not row.get('speaker_embedding'):
+            raise ValueError('embedding speaker_condition requires precomputed speaker_embedding (.npy)')
+        if reference:
+            raise ValueError('embedding speaker_condition must not include prompt_wav (use reference instead)')
+    if row.get('speaker_embedding') and condition not in {'target', 'reference', 'embedding'}:
+        raise ValueError('speaker_embedding requires target, reference or embedding speaker_condition')
     # Validate control fields through the same resolver used for inference.
     request_for(row)
     return row

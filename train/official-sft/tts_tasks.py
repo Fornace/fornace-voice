@@ -38,6 +38,8 @@ _TARGET_LANGUAGE_NAMES = {
     "french": "French",
     "es": "Spanish",
     "spanish": "Spanish",
+    "it": "Italian",
+    "italian": "Italian",
     # Cantonese is a Chinese dialect, not a separate target language.
     "yue": "Chinese",
     "zh-yue": "Chinese",
@@ -52,6 +54,7 @@ MULTILINGUAL_LANGUAGE_IDS = {
     "de": "German",
     "fr": "French",
     "es": "Spanish",
+    "it": "Italian",
 }
 
 BASIC_ATTRIBUTE_VALUES = {

@@ -43,6 +43,7 @@ struct GenerationSettings {
   float silence_frame_seconds = 0.1f;
   float silence_threshold = 1e-3f;
   float silence_tail_seconds = 0.3f;
+  std::string prompt_schema = "legacy_zh";  // "legacy_zh" (v1) or "english_freeform" (v2 8-lang)
 };
 
 #ifdef FORNACE_VOICE_CPU_ONLY

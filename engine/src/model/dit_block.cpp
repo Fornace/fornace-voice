@@ -250,7 +250,7 @@ mx::array dit_block(const mx::array& x, const DitBlockWeights& bw, mx::Dtype dty
 }
 
 mx::array dit_block_stack(const mx::array& x, const std::vector<DitBlockWeights>& blocks,
-                          mx::Dtype dtype, int last_live_row, bool compiled) {
+                          mx::Dtype dtype, int last_live_row, bool /*compiled*/) {
   mx::array cur = x;
   const size_t nblocks = blocks.size();
 #ifdef FORNACE_VOICE_CPU_ONLY

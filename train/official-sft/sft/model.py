@@ -163,8 +163,13 @@ class DenseSFT(nn.Module):
             return None
         if condition == 'zero':
             return torch.zeros(192, device=self.device)
-        path = row.get('speaker_embedding') or (
-            row['prompt_wav'] if condition == 'reference' else row['audio'])
+        if condition == 'embedding':
+            path = row.get('speaker_embedding')
+            if not path:
+                raise ValueError(f'{row.get("_id")}: speaker_condition=embedding requires speaker_embedding')
+        else:
+            path = row.get('speaker_embedding') or (
+                row['prompt_wav'] if condition == 'reference' else row['audio'])
         if path not in self.speaker_cache:
             if row.get('speaker_embedding'):
                 embedding = torch.from_numpy(np.load(path, allow_pickle=False).reshape(192).copy()).float()

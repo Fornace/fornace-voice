@@ -34,7 +34,7 @@ def key_for(row):
     return f'{row.get("language") or "unconditioned"}|{row.get("task") or "tts"}'
 
 
-def verify_accepted(rows, source_rows, asset_digests, split):
+def verify_accepted(rows, source_rows, asset_digests, split, expected_languages=None):
     languages = Counter()
     for row in rows:
         row_id = row['_id']
@@ -50,8 +50,12 @@ def verify_accepted(rows, source_rows, asset_digests, split):
             if actual != expected[key]:
                 raise ValueError(f'{row_id}: {key} SHA256 mismatch: expected {expected[key]}, got {actual}')
         languages[row.get('language') or 'unconditioned'] += 1
-    if not languages['Italian']:
-        raise ValueError(f'{split} filtering removed Italian rows: {dict(languages)}')
+    if expected_languages:
+        missing = [lang for lang in expected_languages if not languages.get(lang)]
+        if missing:
+            raise ValueError(f'{split} filtering removed expected languages {missing}: {dict(languages)}')
+    elif not languages:
+        raise ValueError(f'{split} has zero accepted rows')
     return dict(languages)
 
 
@@ -69,6 +73,7 @@ def heldout_loss(model, evaluation, seed, rank, world):
                 torch.cuda.manual_seed(row_seed)
                 losses = model([evaluation[index]])
                 local.append({'index': index, 'id': row['_id'],
+                              'language': row.get('language') or 'unconditioned',
                               'group': f'{str(row.get("task", "tts")).upper()}/{row["speaker_condition"]}',
                               **{key: float(losses[key]) for key in ('loss', 'flow_loss', 'stop_loss')}})
     except Exception as exc:
@@ -90,17 +95,20 @@ def heldout_loss(model, evaluation, seed, rank, world):
         return {key: math.fsum(row[key] for row in rows) / len(rows) for key in ('loss', 'flow_loss', 'stop_loss')}
     groups = {group: {'rows': len(members), **means(members)} for group in sorted({row['group'] for row in rows})
               for members in [[row for row in rows if row['group'] == group]]}
-    return {**means(rows), 'groups': groups, 'rows': rows, 'row_count': len(rows)}
+    by_language = {lang: {'rows': len(members), **means(members)}
+                   for lang in sorted({row['language'] for row in rows})
+                   for members in [[row for row in rows if row['language'] == lang]]}
+    return {**means(rows), 'groups': groups, 'languages': by_language, 'rows': rows, 'row_count': len(rows)}
 
 
 DEFAULTS = dict(mode='full', seed=42, epochs=1, max_steps=None, learning_rate=1e-5,
                 min_learning_rate=1e-6, warmup_steps=100, weight_decay=0.01,
                 gradient_clip=1.0, max_tokens_per_batch=2048, sort_buffer=256,
                 min_duration=1.0, max_duration=30.0, max_sequence_length=1024,
-                speaker_dropout=0.5, gradient_checkpointing=True,
+                speaker_dropout=0.1, gradient_checkpointing=True, prompt_schema='english_freeform',
                 num_workers=0, save_every_steps=100, checkpoint_every_steps=100, keep_last_checkpoints=2,
                 log_every_steps=10, eval_every_steps=None, probe_every_steps=None)
-EXTRA_KEYS = {'model_path', 'train_data', 'output_dir', 'lora', 'train_heads', 'probe_data'}
+EXTRA_KEYS = {'model_path', 'train_data', 'output_dir', 'lora', 'train_heads', 'probe_data', 'expected_languages'}
 
 
 def read_config(filename):
@@ -249,8 +257,9 @@ def main():
     eval_path = Path(config['train_data'][0]).resolve().parent / 'eval.jsonl'
     evaluation = TTSDataset([str(eval_path)], network.tokenizer, network.config, asset_digests=dict(dataset.asset_digests),
                             **{k: config[k] for k in ('min_duration', 'max_duration', 'max_sequence_length')})
-    train_languages = verify_accepted(dataset.rows, source_rows, dataset.asset_digests, 'train')
-    eval_languages = verify_accepted(evaluation.rows, source_rows, evaluation.asset_digests, 'eval')
+    expected_langs = config.get('expected_languages') or mix.get('languages')
+    train_languages = verify_accepted(dataset.rows, source_rows, dataset.asset_digests, 'train', expected_langs)
+    eval_languages = verify_accepted(evaluation.rows, source_rows, evaluation.asset_digests, 'eval', expected_langs)
     eval_summary = {'accepted': len(evaluation), 'filtered': evaluation.filtered,
                     'language_rows': eval_languages,
                     'language_task_rows': dict(Counter(key_for(row) for row in evaluation.rows)),
@@ -304,7 +313,7 @@ def main():
             with (output / 'heldout.jsonl').open('a') as stream:
                 stream.write(json.dumps(record, ensure_ascii=False, allow_nan=False) + '\n')
             print(json.dumps({'heldout_step': step, 'seconds': round(time.monotonic() - began, 1),
-                              **{key: record[key] for key in ('loss', 'flow_loss', 'stop_loss', 'groups')}}), flush=True)
+                              **{key: record[key] for key in ('loss', 'flow_loss', 'stop_loss', 'groups', 'languages')}}), flush=True)
 
     def listen(step):
         if probe is not None:

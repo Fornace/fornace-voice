@@ -40,20 +40,6 @@ std::string to_lower_ascii(std::string s) {
   return s;
 }
 
-size_t count_words(const std::string& s) {
-  size_t n = 0;
-  bool in_word = false;
-  for (unsigned char c : s) {
-    if (std::isspace(c)) {
-      in_word = false;
-    } else if (!in_word) {
-      in_word = true;
-      ++n;
-    }
-  }
-  return n;
-}
-
 bool contains_explicit_rhythm_tags(const std::string& raw) {
   std::string lo = to_lower_ascii(raw);
   return lo.find("<f>") != std::string::npos || lo.find("<s>") != std::string::npos ||
@@ -85,7 +71,6 @@ std::string strip_rhythm_tags(const std::string& raw) {
     }
     out.push_back(raw[i++]);
   }
-  // Collapse whitespace
   std::string collapsed;
   collapsed.reserve(out.size());
   bool prev_space = true;
@@ -103,14 +88,36 @@ std::string strip_rhythm_tags(const std::string& raw) {
   return trim_ws(collapsed);
 }
 
-std::vector<std::string> split_sentences(const std::string& text) {
+// UTF-8 multilingual sentence splitter (ASCII . ? ! ; and CJK 。 ！ ？ ；) so adjacent
+// sentences are never merged past the 3 s per-piece quality ceiling, while long single
+// sentences still pass through fornace_voice::split_text(..., 20).
+std::vector<std::string> split_sentences_utf8(const std::string& text) {
   std::vector<std::string> out;
   std::string cur;
-  for (size_t i = 0; i < text.size(); ++i) {
-    char c = text[i];
+  for (size_t i = 0; i < text.size();) {
+    // Match 3-byte UTF-8 CJK sentence terminators: 。(E3 80 82), ！(EF BC 81), ？(EF BC 9F), ；(EF BC 9B)
+    if (i + 2 < text.size()) {
+      const unsigned char b0 = static_cast<unsigned char>(text[i]);
+      const unsigned char b1 = static_cast<unsigned char>(text[i + 1]);
+      const unsigned char b2 = static_cast<unsigned char>(text[i + 2]);
+      const bool is_cjk_end =
+          (b0 == 0xE3 && b1 == 0x80 && b2 == 0x82) ||
+          (b0 == 0xEF && b1 == 0xBC && (b2 == 0x81 || b2 == 0x9F || b2 == 0x9B));
+      if (is_cjk_end) {
+        cur.append(text, i, 3);
+        i += 3;
+        std::string t = trim_ws(cur);
+        if (!t.empty()) out.push_back(std::move(t));
+        cur.clear();
+        continue;
+      }
+    }
+    const char c = text[i++];
     cur.push_back(c);
+    // Keep ASCII ellipsis (...) intact for fornace_voice::split_text to normalize cleanly.
     if ((c == '.' || c == '?' || c == '!' || c == ';') &&
-        (i + 1 >= text.size() || std::isspace(static_cast<unsigned char>(text[i + 1])))) {
+        !(c == '.' && ((i < text.size() && text[i] == '.') || (cur.size() >= 2 && cur[cur.size() - 2] == '.'))) &&
+        (i >= text.size() || std::isspace(static_cast<unsigned char>(text[i])))) {
       std::string t = trim_ws(cur);
       if (!t.empty()) out.push_back(std::move(t));
       cur.clear();
@@ -121,54 +128,18 @@ std::vector<std::string> split_sentences(const std::string& text) {
   return out;
 }
 
-bool split_single_long_clause(const std::string& clean, std::vector<std::string>& out) {
-  static const char* const kConjs[] = {
-      "but", "and", "so", "because", "while", "then",
-      "ma", "però", "quindi", "perché", "mentre", "allora"
-  };
-  // Try first comma with >=3 words on both sides, or conjunction break.
-  size_t best_pos = std::string::npos;
-  size_t best_skip = 0;
-  for (size_t i = 0; i + 1 < clean.size(); ++i) {
-    if (clean[i] == ',' && std::isspace(static_cast<unsigned char>(clean[i + 1]))) {
-      std::string left = trim_ws(clean.substr(0, i + 1));
-      std::string right = trim_ws(clean.substr(i + 1));
-      if (count_words(left) >= 3 && count_words(right) >= 2) {
-        best_pos = i + 1;
-        best_skip = 0;
-        break;
-      }
-    }
-  }
-  if (best_pos == std::string::npos) {
-    std::string lo = to_lower_ascii(clean);
-    for (size_t i = 1; i + 2 < lo.size(); ++i) {
-      if (!std::isspace(static_cast<unsigned char>(lo[i - 1]))) continue;
-      for (const char* w : kConjs) {
-        size_t wlen = std::strlen(w);
-        if (i + wlen < lo.size() && lo.compare(i, wlen, w) == 0 &&
-            std::isspace(static_cast<unsigned char>(lo[i + wlen]))) {
-          std::string left = trim_ws(clean.substr(0, i));
-          std::string right = trim_ws(clean.substr(i));
-          if (count_words(left) >= 3 && count_words(right) >= 2) {
-            best_pos = i;
-            best_skip = 0;
-            break;
-          }
-        }
-      }
-      if (best_pos != std::string::npos) break;
-    }
-  }
-  if (best_pos == std::string::npos) return false;
-  out.push_back(trim_ws(clean.substr(0, best_pos)));
-  out.push_back(trim_ws(clean.substr(best_pos + best_skip)));
-  return true;
-}
-
 std::vector<Clause> parse_explicit_tags(const std::string& raw) {
   std::vector<Clause> segs;
   std::string lo = to_lower_ascii(raw);
+  auto push_split = [&](const std::string& span, const std::string& speed) {
+    for (const std::string& sent : split_sentences_utf8(span)) {
+      auto frags = fornace_voice::split_text(sent, 20);
+      for (auto& f : frags) {
+        std::string tf = trim_ws(f);
+        if (!tf.empty()) segs.push_back(Clause{std::move(tf), speed, 0});
+      }
+    }
+  };
   size_t i = 0;
   while (i < raw.size()) {
     size_t next_tag = raw.size();
@@ -182,7 +153,7 @@ std::vector<Clause> parse_explicit_tags(const std::string& raw) {
     }
     if (next_tag > i) {
       std::string plain = strip_rhythm_tags(raw.substr(i, next_tag - i));
-      if (!plain.empty()) segs.push_back(Clause{plain, "medium", 0});
+      if (!plain.empty()) push_split(plain, "medium");
     }
     if (next_tag == raw.size()) break;
     if (kind == 3) {
@@ -194,7 +165,7 @@ std::vector<Clause> parse_explicit_tags(const std::string& raw) {
     size_t close_pos = lo.find(close_tag, next_tag + 3);
     size_t body_end = (close_pos == std::string::npos) ? raw.size() : close_pos;
     std::string body = strip_rhythm_tags(raw.substr(next_tag + 3, body_end - (next_tag + 3)));
-    if (!body.empty()) segs.push_back(Clause{body, kind == 1 ? "fast" : "slow", 0});
+    if (!body.empty()) push_split(body, kind == 1 ? "fast" : "slow");
     i = (close_pos == std::string::npos) ? raw.size() : close_pos + 4;
   }
   return segs;
@@ -205,32 +176,15 @@ std::vector<Clause> schedule_clauses(const std::string& raw) {
     auto tagged = parse_explicit_tags(raw);
     if (!tagged.empty()) return tagged;
   }
-  // Verified n27_auto_4axis champion: auto_rhythm_contrast
   std::string clean = strip_rhythm_tags(raw);
   if (clean.empty()) return {};
-  std::vector<std::string> raw_parts = split_sentences(clean);
-  if (raw_parts.size() == 1 && count_words(clean) >= 8) {
-    std::vector<std::string> split2;
-    if (split_single_long_clause(clean, split2)) raw_parts = std::move(split2);
-  }
-  // Always enforce Fornace Voice's <= 20-unit (~10 words / <= 3.5 s) splice ceiling at the
-  // clause level so every spliced fragment gets its own clause_idx, silence trim,
-  // and 4 ms/5 ms boundary splice instead of splitting silently inside fv_synthesize_stream.
-  std::vector<std::string> parts;
-  parts.reserve(raw_parts.size());
-  for (const std::string& p : raw_parts) {
-    auto frags = fornace_voice::split_text(p, 20);
+  std::vector<Clause> segs;
+  for (const std::string& sent : split_sentences_utf8(clean)) {
+    auto frags = fornace_voice::split_text(sent, 20);
     for (auto& f : frags) {
       std::string tf = trim_ws(f);
-      if (!tf.empty()) parts.push_back(std::move(tf));
+      if (!tf.empty()) segs.push_back(Clause{std::move(tf), "medium", 0});
     }
-  }
-  if (parts.empty()) return {};
-  std::vector<Clause> segs;
-  segs.reserve(parts.size());
-  for (size_t idx = 0; idx < parts.size(); ++idx) {
-    // Preserve natural cadence on untagged prose; only explicit <f>/<s>/<p> tags inject gear shifts.
-    segs.push_back(Clause{parts[idx], "medium", 0});
   }
   return segs;
 }
@@ -275,9 +229,7 @@ extern "C" int fv_text_has_rhythm_cues(const char* utf8_text) {
   if (!utf8_text || !utf8_text[0]) return 0;
   std::string raw(utf8_text);
   if (contains_explicit_rhythm_tags(raw)) return 1;
-  std::string clean = strip_rhythm_tags(raw);
-  if (count_words(clean) >= 8) return 1;
-  return split_sentences(clean).size() >= 2 ? 1 : 0;
+  return schedule_clauses(raw).size() >= 2 ? 1 : 0;
 }
 
 extern "C" void fv_internal_piece_log(fv_engine_t* eng, int keep);  // engine.cpp
@@ -360,9 +312,9 @@ extern "C" int fv_synthesize_expressive_stream(fv_engine_t* eng, const fv_reques
         sub.volume = has_explicit_volume ? req->volume : "normal";
       }
     } else {
-      // Always-on 4-axis conversational contrast anchored to the speaker's clean studio room:
-      // keeps volume steady across clauses so multi-sentence speech sounds like one continuous
-      // take while varying pace, pitch, and bright fast-clause animation.
+      // Always-on conversational prosody anchored to the speaker's clean studio room:
+      // no separate legacy "basic" task; engine.cpp compiles speed/pitch/volume + emotion
+      // cleanly according to generation.json's prompt_schema.
       sub.speed = has_explicit_speed ? req->speed : cl.speed.c_str();
       sub.volume = has_explicit_volume ? req->volume : "normal";
       if (cl.speed == "fast") {
@@ -370,10 +322,10 @@ extern "C" int fv_synthesize_expressive_stream(fv_engine_t* eng, const fv_reques
         sub.emotion = "happy";
         sub.pitch = has_explicit_pitch ? req->pitch : "high";
       } else if (cl.speed == "slow") {
-        sub.task = "basic";
+        sub.task = "tts";
         sub.pitch = has_explicit_pitch ? req->pitch : "low";
       } else {
-        sub.task = "basic";
+        sub.task = "tts";
         sub.pitch = has_explicit_pitch ? req->pitch : "medium";
       }
     }
@@ -382,6 +334,8 @@ extern "C" int fv_synthesize_expressive_stream(fv_engine_t* eng, const fv_reques
   // Explicit emotion-only requests release the neutral studio prompt_latent so strong acting
   // (happy, sad, angry, surprised) is never damped; conversational prose and freeform direction
   // keep the clean dry studio anchor so clauses share one cohesive room/mic with zero pipe reverb.
+  // Inherit flow_steps and cfg_scale from generation.json (never hardcode MeanFlow overrides on
+  // 10-step checkpoints).
   auto prepare_clause_request = [&](const Clause& cl) -> fv_request_t {
     fv_request_t sub = *req;
     sub.text = cl.text.c_str();
@@ -391,10 +345,7 @@ extern "C" int fv_synthesize_expressive_stream(fv_engine_t* eng, const fv_reques
     }
     if (sub.flow_steps == FV_GENERATION_INHERIT_INT) {
       const char* fse = std::getenv("FORNACE_VOICE_FLOW_STEPS");
-      sub.flow_steps = (fse && *fse && std::atoi(fse) >= 1) ? std::atoi(fse) : 2;
-    }
-    if (sub.cfg_scale == FV_GENERATION_INHERIT_FLOAT) {
-      sub.cfg_scale = 1.65f;
+      if (fse && *fse && std::atoi(fse) >= 1) sub.flow_steps = std::atoi(fse);
     }
     configure_clause_prosody(sub, cl);
     return sub;
