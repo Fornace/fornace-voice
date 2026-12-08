@@ -587,10 +587,15 @@ PreparedConditioning prepare_conditioning(const fv_engine_t* eng, const fv_reque
   const std::string sp_en = normalize_speed_en(req->speed);
   const std::string pi_en = normalize_level_en(req->pitch, "pitch");
   const std::string vo_en = normalize_level_en(req->volume, "volume");
-  const bool has_prosody = !sp_en.empty() || !pi_en.empty() || !vo_en.empty();
+  const bool has_non_default_prosody =
+      (!sp_en.empty() && sp_en != "medium") ||
+      (!pi_en.empty() && pi_en != "medium") ||
+      (!vo_en.empty() && vo_en != "medium");
 
   if (eng->gen.prompt_schema == "english_freeform") {
     // Unified v2 English direction contract: zero basic task, zero Chinese JSON keys/values.
+    // Plain TTS (task=="tts" without explicit direction/style/emotion or non-default prosody)
+    // keeps pc.instr empty so it stays strictly on the plain-TTS training distribution.
     if ((pc.task == "voice_design" || has_style || pc.task == "ip" || has_ip) && !no_spk_block) {
       pc.use_zero_spk = true;
     }
@@ -598,7 +603,7 @@ PreparedConditioning prepare_conditioning(const fv_engine_t* eng, const fv_reque
       pc.instr = build_structured_instruction(nullptr, nullptr, nullptr, nullptr, nullptr,
                                               nullptr, has_ip ? req->ip_voice : nullptr, true);
     } else if (pc.task == "freeform" || has_freeform || pc.task == "voice_design" || has_style ||
-        pc.task == "emotion" || !em_en.empty() || pc.task == "basic" || has_prosody) {
+        pc.task == "emotion" || !em_en.empty() || pc.task == "basic" || has_non_default_prosody) {
       pc.instr = build_english_direction(has_style ? req->style : nullptr,
                                          has_freeform ? req->instruction : nullptr,
                                          em_en, sp_en, pi_en, vo_en);
@@ -608,7 +613,7 @@ PreparedConditioning prepare_conditioning(const fv_engine_t* eng, const fv_reque
     }
   } else {
     // Legacy v1 checkpoint contract (20261207b): Chinese structured JSON + English freeform.
-    const bool has_basic_legacy = pc.task == "basic" || has_prosody;
+    const bool has_basic_legacy = pc.task == "basic" || has_non_default_prosody;
     std::string sp_zh = speed_en_to_zh(sp_en);
     std::string pi_zh = level_en_to_zh(pi_en);
     std::string vo_zh = level_en_to_zh(vo_en);

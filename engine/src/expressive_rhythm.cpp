@@ -311,38 +311,39 @@ extern "C" int fv_synthesize_expressive_stream(fv_engine_t* eng, const fv_reques
         sub.pitch = has_explicit_pitch ? req->pitch : (cl.speed == "fast" ? "high" : (cl.speed == "slow" ? "low" : "medium"));
         sub.volume = has_explicit_volume ? req->volume : "normal";
       }
-    } else {
-      // Always-on conversational prosody anchored to the speaker's clean studio room:
-      // no separate legacy "basic" task; engine.cpp compiles speed/pitch/volume + emotion
-      // cleanly according to generation.json's prompt_schema.
-      sub.speed = has_explicit_speed ? req->speed : cl.speed.c_str();
+    } else if (cl.speed == "fast") {
+      // Explicit <f>...</f> inline rhythm tag: brisk upbeat delivery.
+      sub.task = "emotion";
+      sub.emotion = "happy";
+      sub.speed = has_explicit_speed ? req->speed : "fast";
+      sub.pitch = has_explicit_pitch ? req->pitch : "high";
       sub.volume = has_explicit_volume ? req->volume : "normal";
-      if (cl.speed == "fast") {
-        sub.task = "emotion";
-        sub.emotion = "happy";
-        sub.pitch = has_explicit_pitch ? req->pitch : "high";
-      } else if (cl.speed == "slow") {
-        sub.task = "tts";
-        sub.pitch = has_explicit_pitch ? req->pitch : "low";
-      } else {
-        sub.task = "tts";
-        sub.pitch = has_explicit_pitch ? req->pitch : "medium";
-      }
+    } else if (cl.speed == "slow") {
+      // Explicit <s>...</s> inline rhythm tag: slower emphasized delivery.
+      sub.task = "basic";
+      sub.speed = has_explicit_speed ? req->speed : "slow";
+      sub.pitch = has_explicit_pitch ? req->pitch : "low";
+      sub.volume = has_explicit_volume ? req->volume : "normal";
+    } else if (has_explicit_speed || has_explicit_pitch || has_explicit_volume) {
+      sub.task = "basic";
+    } else {
+      // Plain untagged TTS: inject zero synthetic speed/pitch/volume so engine.cpp keeps
+      // pc.instr empty and stays strictly in-distribution for both legacy_zh and english_freeform.
+      sub.task = "tts";
+      sub.speed = nullptr;
+      sub.pitch = nullptr;
+      sub.volume = nullptr;
     }
   };
 
-  // Explicit emotion-only requests release the neutral studio prompt_latent so strong acting
-  // (happy, sad, angry, surprised) is never damped; conversational prose and freeform direction
-  // keep the clean dry studio anchor so clauses share one cohesive room/mic with zero pipe reverb.
-  // Inherit flow_steps and cfg_scale from generation.json (never hardcode MeanFlow overrides on
-  // 10-step checkpoints).
+  // Let engine.cpp's prepare_conditioning() resolve want_prompt_latent from the final
+  // instruction state (true for plain TTS with empty pc.instr; false for directed acting/
+  // freeform/emotion/basic/style/ip/dialect prompts) unless the caller explicitly overrode
+  // req->use_prompt_latent. Inherit flow_steps and cfg_scale from generation.json.
   auto prepare_clause_request = [&](const Clause& cl) -> fv_request_t {
     fv_request_t sub = *req;
     sub.text = cl.text.c_str();
     sub.seed = req->seed;
-    if (sub.use_prompt_latent == FV_PROMPT_LATENT_DEFAULT) {
-      sub.use_prompt_latent = (has_explicit_emotion && !has_explicit_freeform) ? 0 : 1;
-    }
     if (sub.flow_steps == FV_GENERATION_INHERIT_INT) {
       const char* fse = std::getenv("FORNACE_VOICE_FLOW_STEPS");
       if (fse && *fse && std::atoi(fse) >= 1) sub.flow_steps = std::atoi(fse);

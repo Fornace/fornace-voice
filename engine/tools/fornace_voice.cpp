@@ -252,6 +252,9 @@ struct SayOptions {
   std::string volume;
   std::string style;
   bool cross_language = false;
+  float cfg_scale = FV_GENERATION_INHERIT_FLOAT;
+  int flow_steps = FV_GENERATION_INHERIT_INT;
+  int use_prompt_latent = FV_PROMPT_LATENT_DEFAULT;
 };
 
 // The model is at its best for about 3 s per piece; the engine splices longer text from pieces (docs/engine.md).
@@ -316,7 +319,13 @@ bool synthesize_to_wav(fv_engine_t* eng, const std::string& text, const std::str
   req.text = text.c_str();
   req.language_id = lang.c_str();
   req.voice_ref = (!no_voice && opts.style.empty()) ? voice.c_str() : nullptr;
-  if (opts.cross_language) req.use_prompt_latent = 0;
+  if (opts.use_prompt_latent != FV_PROMPT_LATENT_DEFAULT) {
+    req.use_prompt_latent = opts.use_prompt_latent;
+  } else if (opts.cross_language) {
+    req.use_prompt_latent = 0;
+  }
+  if (opts.cfg_scale != FV_GENERATION_INHERIT_FLOAT) req.cfg_scale = opts.cfg_scale;
+  if (opts.flow_steps != FV_GENERATION_INHERIT_INT) req.flow_steps = opts.flow_steps;
   req.seed = seed;
 
   char err[512] = {0};
@@ -482,6 +491,11 @@ int cmd_serve(const std::string& dir, const fornace_voice::Json& card, const std
     opts.pitch = (*msg)["pitch"].str;
     opts.volume = (*msg)["volume"].str;
     opts.style = (*msg)["style"].str;
+    if ((*msg)["cfg_scale"].is_num()) opts.cfg_scale = static_cast<float>((*msg)["cfg_scale"].num);
+    if ((*msg)["flow_steps"].is_num()) opts.flow_steps = static_cast<int>((*msg)["flow_steps"].int_value());
+    if ((*msg)["use_prompt_latent"].is_num()) {
+      opts.use_prompt_latent = static_cast<int>((*msg)["use_prompt_latent"].int_value());
+    }
 
     fv_result_t res{};
     std::string syn_err;
