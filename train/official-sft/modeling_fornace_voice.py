@@ -5,7 +5,7 @@
 import torch
 import torch.nn as nn
 from tqdm import tqdm
-from transformers import AutoConfig, AutoModelForCausalLM, PreTrainedModel
+from transformers import CONFIG_MAPPING, AutoModelForCausalLM, PreTrainedModel
 from loguru import logger
 import prompt_contract
 from configuration_fornace_voice import FornaceVoiceConfig
@@ -42,7 +42,8 @@ class FornaceVoiceForConditionalGeneration(PreTrainedModel):
         # fornace-voice-0.5b builds on Fornace-Voice-0.5B LM. The MoE sibling,
         # fornace-voice-tiny, is a separate architecture on its own tokenizer
         # and lives in ``tiny_variant/``.
-        self.model = AutoModelForCausalLM.from_config(AutoConfig.from_dict(self.config.llm_config))
+        llm_cfg = CONFIG_MAPPING[self.config.llm_config.get("model_type", "qwen2")].from_dict(self.config.llm_config)
+        self.model = AutoModelForCausalLM.from_config(llm_cfg)
 
         # Audio tokenizer
         self.audio = AudioVAE(self.config.audio_tokenizer_config)

@@ -2,7 +2,7 @@ import copy
 
 import torch.nn as nn
 import torch.nn.functional as F
-from transformers import AutoConfig, AutoModel
+from transformers import CONFIG_MAPPING, AutoModel
 import torch
 
 from .istft import ISTFTHead
@@ -73,7 +73,7 @@ class StreamingLinearUpsample(nn.Module):
 class Encoder(nn.Module):
     def __init__(self, encoder_args, input_dim=320, hop_size=320, latent_dim=64, patch_size=-1):
         super().__init__()
-        config = AutoConfig.from_dict(encoder_args)
+        config = CONFIG_MAPPING[encoder_args.get("model_type", "qwen2")].from_dict(encoder_args)
         self.encoder = AutoModel.from_config(config)
         self.input_dim = input_dim
         self.hop_size = hop_size
@@ -136,7 +136,7 @@ class Encoder(nn.Module):
 class Decoder(nn.Module):
     def __init__(self, decoder_args, output_dim=320, latent_dim=64, semantic_model=None, patch_size=-1):
         super().__init__()
-        config = AutoConfig.from_dict(decoder_args)
+        config = CONFIG_MAPPING[decoder_args.get("model_type", "qwen2")].from_dict(decoder_args)
         self.decoder = AutoModel.from_config(config)
         self.output_dim = output_dim
         self.latent_dim = latent_dim
