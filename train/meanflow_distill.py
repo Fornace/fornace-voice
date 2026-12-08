@@ -309,20 +309,24 @@ def extract_flow_conditioning(sft_helper, rows):
     )
     with torch.no_grad(), amp_ctx:
         for row in rows:
-            target = sft_helper.encode(("target", row["audio"]), row["_waveform"])
+            target = sft_helper.encode(("target", row["audio"]), row.get("_waveform"))
             valid_length = target.size(0)
             target = F.pad(target, (0, 0, 0, (-valid_length) % patch))
             n = target.size(0) // patch
             reference = (
-                sft_helper.encode(("prompt", row["prompt_wav"]), row["_reference"])
-                if "_reference" in row
+                sft_helper.encode(("prompt", row["prompt_wav"]), row.get("_reference"))
+                if row.get("prompt_wav")
                 else None
             )
             if reference is not None:
                 reference = F.pad(reference, (0, 0, 0, (-reference.size(0)) % patch))
-            ids, speaker_slots, reference_start = prefix_for(
-                row, net.tokenizer, 0 if reference is None else reference.size(0) // patch
-            )
+            ref_steps = 0 if reference is None else reference.size(0) // patch
+            if "_prefix_ids" in row and row.get("_reference_steps") == ref_steps:
+                ids = list(row["_prefix_ids"])
+                speaker_slots = row["_speaker_slots"]
+                reference_start = row["_reference_start"]
+            else:
+                ids, speaker_slots, reference_start = prefix_for(row, net.tokenizer, ref_steps)
             start = len(ids)
             ids += [net.tokenizer.convert_tokens_to_ids(prompt_contract.AUDIO_PATCH)] * n
             embedding = net.get_input_embeddings()(torch.tensor(ids, device=device))
@@ -484,7 +488,7 @@ def train(config_path: Path) -> None:
 
     opt = torch.optim.AdamW(student_mf.parameters(), lr=lr,
                             weight_decay=float(cfg.get("weight_decay", 0.01)),
-                            betas=(0.9, 0.95))
+                            betas=(0.9, 0.95), fused=torch.cuda.is_available())
 
     # Cache stratified held-out conditioning batches covering all languages and conditioning layouts.
     eval_batches = build_balanced_batches(
