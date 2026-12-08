@@ -16,6 +16,7 @@ import copy
 import json
 import math
 import os
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -420,6 +421,11 @@ def train(config_path: Path) -> None:
             f"MeanFlowDiT must have all {total_tensors} tensors trainable, got {trainable_tensors}"
         )
     print(f"[meanflow] student trainable: {trainable_tensors} tensors ({trainable_params:,} params)", flush=True)
+    if cfg.get("compile", True) and device.type == "cuda" and shutil.which("g++"):
+        # In-place compile preserves exact state_dict()/named_parameters() keys for snapshots & export.
+        teacher_dit.compile(dynamic=True)
+        student_mf.compile(dynamic=True)
+        print("[meanflow] Enabled torch.compile(dynamic=True) on teacher_dit and student_mf", flush=True)
     ema_mf = copy.deepcopy(student_mf).eval()
     ema_mf.requires_grad_(False)
 
@@ -515,6 +521,16 @@ def train(config_path: Path) -> None:
     best_eval = ev0
     best_ema_state = None
 
+    num_workers = int(cfg.get("num_workers", 4))
+    loader_kw = dict(
+        num_workers=num_workers,
+        collate_fn=identity_collate,
+        pin_memory=(device.type == "cuda"),
+    )
+    if num_workers > 0:
+        loader_kw["persistent_workers"] = True
+        loader_kw["prefetch_factor"] = 4
+
     step = 0
     epoch = 0
     t_start = time.time()
@@ -525,8 +541,7 @@ def train(config_path: Path) -> None:
         train_loader = DataLoader(
             train_ds,
             batch_sampler=train_batches,
-            num_workers=int(cfg.get("num_workers", 4)),
-            collate_fn=identity_collate,
+            **loader_kw,
         )
         epoch += 1
         for batch in train_loader:
