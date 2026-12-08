@@ -1,4 +1,4 @@
-// Nora-class expressive variable-rhythm clause scheduler & 4-axis prosody engine.
+// Expressive variable-rhythm clause scheduler and 4-axis prosody engine.
 // Shared natively across libfornace_voice.dylib, fornace-voice, Imagineer, and Favilla.
 
 #include "fornace_voice.h"
