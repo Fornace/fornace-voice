@@ -421,13 +421,13 @@ def train(config_path: Path) -> None:
             f"MeanFlowDiT must have all {total_tensors} tensors trainable, got {trainable_tensors}"
         )
     print(f"[meanflow] student trainable: {trainable_tensors} tensors ({trainable_params:,} params)", flush=True)
+    ema_mf = copy.deepcopy(student_mf).eval()
+    ema_mf.requires_grad_(False)
     if cfg.get("compile", True) and device.type == "cuda" and shutil.which("g++"):
-        # In-place compile preserves exact state_dict()/named_parameters() keys for snapshots & export.
+        # In-place compile after deepcopy preserves clean ema_mf & exact state_dict() keys for snapshots/export.
         teacher_dit.compile(dynamic=True)
         student_mf.compile(dynamic=True)
         print("[meanflow] Enabled torch.compile(dynamic=True) on teacher_dit and student_mf", flush=True)
-    ema_mf = copy.deepcopy(student_mf).eval()
-    ema_mf.requires_grad_(False)
 
     distill_mode = str(cfg.get("distill_mode", "trajectory"))
     if distill_mode == "jvp":
