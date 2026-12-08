@@ -330,7 +330,7 @@ def select(rows: list[dict], *, default_lang: str, max_hours_per_lang: float, li
     dur_by_lang: dict[str, float] = collections.defaultdict(float)
     seen_text: dict[str, set[str]] = collections.defaultdict(set)
     cap_s = max_hours_per_lang * 3600.0 if max_hours_per_lang > 0 else float("inf")
-    select_cap_s = cap_s * 1.15 if cap_s < float("inf") else cap_s
+    select_cap_s = cap_s * 1.50 if cap_s < float("inf") else cap_s
 
     for x in order:
         lang = x["_lang"]
