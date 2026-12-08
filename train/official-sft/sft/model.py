@@ -2,6 +2,7 @@
 """Teacher-forced training against the released 0.5B prompt/weight layout."""
 import contextlib
 import math
+import os
 from pathlib import Path
 
 import numpy as np
@@ -119,6 +120,26 @@ class DenseSFT(nn.Module):
         # OobleckDiagonalGaussianDistribution.sample does, so training sees the same distribution of latents
         # without re-running the frozen encoder for every row.
         self.posterior_cache = {}
+        precache_dir = os.environ.get('FORNACE_VOICE_PRECACHE_DIR')
+        if precache_dir:
+            self.load_precache(precache_dir)
+
+    def load_precache(self, directory):
+        """Load precomputed CAMPPlus embeddings and AudioVAE posteriors from disk (zero forward-pass stalls)."""
+        root = Path(directory)
+        campplus_file = root / 'campplus.pt'
+        if campplus_file.is_file():
+            loaded_spk = torch.load(campplus_file, map_location='cpu', weights_only=False)
+            self.speaker_cache.update(loaded_spk)
+        for shard in sorted(root.glob('posteriors_rank*.pt')):
+            loaded_post = torch.load(shard, map_location='cpu', weights_only=False)
+            self.posterior_cache.update(loaded_post)
+        single = root / 'posteriors.pt'
+        if single.is_file():
+            self.posterior_cache.update(torch.load(single, map_location='cpu', weights_only=False))
+        if int(os.environ.get('RANK', 0)) == 0:
+            print(f'[PRECACHE] Loaded {len(self.posterior_cache)} AudioVAE posteriors and '
+                  f'{len(self.speaker_cache)} CAMPPlus embeddings from {root}', flush=True)
 
     def train(self, mode=True):
         super().train(mode)
@@ -132,6 +153,8 @@ class DenseSFT(nn.Module):
     def encode(self, key, waveform):
         """A posterior sample of the clip's latent [T, D]; the posterior is cached under key."""
         if key not in self.posterior_cache:
+            if waveform is None:
+                raise KeyError(f'Pre-cached AudioVAE posterior missing for {key}')
             audio = self.network.audio
             with torch.no_grad():
                 frames = math.ceil(waveform.numel() / audio.config.enc_kwargs['input_dim'])
@@ -178,9 +201,12 @@ class DenseSFT(nn.Module):
             if row.get('speaker_embedding'):
                 embedding = torch.from_numpy(np.load(path, allow_pickle=False).reshape(192).copy()).float()
             else:
+                wav_key = '_reference_raw' if condition == 'reference' else '_waveform'
+                if wav_key not in row:
+                    raise KeyError(f'Pre-cached CAMPPlus embedding missing for {path}')
                 # CAMPPlus sees the raw prompt, as fornace_voice_encode and the inference
                 # prompt loader do; only the VAE encode takes the padded waveform.
-                embedding = self.campplus(row['_reference_raw'] if condition == 'reference' else row['_waveform'])
+                embedding = self.campplus(row[wav_key])
             self.speaker_cache[path] = embedding
         embedding = self.speaker_cache[path].to(self.device)
         if self.training and torch.rand(()) < self.speaker_dropout:
@@ -193,20 +219,26 @@ class DenseSFT(nn.Module):
         if history_size < patch or history_size % patch:
             raise ValueError('history_patch_size must be a positive multiple of patch_size')
         sequences, targets, histories, starts, counts, valid_masks, fills = [], [], [], [], [], [], []
+        used_spk_head = False
         for row in rows:
-            target = self.encode(('target', row['audio']), row['_waveform'])
+            target = self.encode(('target', row['audio']), row.get('_waveform'))
             valid_length = target.size(0)
             target = F.pad(target, (0, 0, 0, (-valid_length) % patch))
             n = target.size(0) // patch
             if n < 5:
                 raise ValueError(f'{row["_id"]}: too few audio steps for stop supervision')
-            reference = self.encode(('prompt', row['prompt_wav']), row['_reference']) if '_reference' in row else None
+            reference = self.encode(('prompt', row['prompt_wav']), row.get('_reference')) if row.get('prompt_wav') else None
             if reference is not None:
                 reference = F.pad(reference, (0, 0, 0, (-reference.size(0)) % patch))
                 if reference.size(0) // patch != row['_reference_steps']:
                     raise ValueError(f'{row["_id"]}: reference length differs from the indexed length')
-            ids, speaker_slots, reference_start = prefix_for(
-                row, net.tokenizer, 0 if reference is None else reference.size(0) // patch)
+            ref_steps = 0 if reference is None else reference.size(0) // patch
+            if '_prefix_ids' in row and row.get('_reference_steps') == ref_steps:
+                ids = list(row['_prefix_ids'])
+                speaker_slots = row['_speaker_slots']
+                reference_start = row['_reference_start']
+            else:
+                ids, speaker_slots, reference_start = prefix_for(row, net.tokenizer, ref_steps)
             start = len(ids)
             ids += [net.tokenizer.convert_tokens_to_ids(prompt_contract.AUDIO_PATCH)] * n
             if len(ids) != start + row['_steps']:
@@ -214,6 +246,7 @@ class DenseSFT(nn.Module):
             embedding = net.get_input_embeddings()(torch.tensor(ids, device=self.device))
             speaker = self.speaker(row)
             if speaker is not None:
+                used_spk_head = True
                 value = net.spk_head(speaker)
                 # Match native condition dropout, including the projection bias.
                 value = value.masked_fill(speaker.abs().lt(1e-9).all(), 0)
@@ -270,6 +303,9 @@ class DenseSFT(nn.Module):
         flow_loss, positive, negative = global_means(
             [flow_sum, pos_sum, neg_sum], [flow_count, pos_count, neg_count])
         stop_loss = (positive + negative) / 2
-        return {'loss': flow_loss + 0.01 * stop_loss,
+        total_loss = flow_loss + 0.01 * stop_loss
+        if not used_spk_head and net.spk_head.weight.requires_grad:
+            total_loss = total_loss + 0.0 * (net.spk_head.weight.sum() + net.spk_head.bias.sum())
+        return {'loss': total_loss,
                 'flow_loss': flow_loss.detach(), 'stop_loss': stop_loss.detach(),
                 'audio_steps': sum(counts), 'text_tokens': int(lengths.sum()) - sum(counts)}

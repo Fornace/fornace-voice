@@ -1,8 +1,10 @@
 # Fornace Voice trainer (see LICENSE for third-party attribution).
 """Local JSONL input; target recordings and acoustic references stay separate."""
+import concurrent.futures as cf
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 
 import numpy as np
@@ -145,9 +147,13 @@ class TTSDataset(Dataset):
         audio = model_config.audio_tokenizer_config
         self.prompt_align = (audio.enc_kwargs['hop_size'] * max(1, audio.patch_size) *
                              model_config.ditar_config['patch_size'])
+        self._skip_audio_load = bool(os.environ.get('FORNACE_VOICE_PRECACHE_DIR'))
         digest = hashlib.sha256()
         self.input_digests = {}
         self.asset_digests = asset_digests if asset_digests is not None else {}
+        steps_cache = {}
+        pending_rows = []
+        missing_assets = set()
         for filename in manifests:
             path = Path(filename).resolve()
             data = path.read_bytes()
@@ -159,7 +165,9 @@ class TTSDataset(Dataset):
                     continue
                 try:
                     row = resolve_row(json.loads(text), path.parent)
-                    steps, duration = audio_steps(row['audio'], model_config)
+                    if row['audio'] not in steps_cache:
+                        steps_cache[row['audio']] = audio_steps(row['audio'], model_config)
+                    steps, duration = steps_cache[row['audio']]
                     if not min_duration <= duration <= max_duration:
                         self.filtered.append({'source': str(path), 'line': line, 'reason': 'duration'})
                         continue
@@ -167,8 +175,10 @@ class TTSDataset(Dataset):
                         raise ValueError('Need at least five output steps for native stop supervision')
                     reference_steps = 0
                     if row.get('prompt_wav'):
-                        reference_steps, _ = audio_steps(row['prompt_wav'], model_config)
-                    ids, _, _ = prefix_for(row, tokenizer, reference_steps)
+                        if row['prompt_wav'] not in steps_cache:
+                            steps_cache[row['prompt_wav']] = audio_steps(row['prompt_wav'], model_config)
+                        reference_steps, _ = steps_cache[row['prompt_wav']]
+                    ids, speaker_slots, reference_start = prefix_for(row, tokenizer, reference_steps)
                     length = len(ids) + steps
                     if length > max_sequence_length:
                         self.filtered.append({'source': str(path), 'line': line, 'reason': 'sequence_length'})
@@ -176,16 +186,28 @@ class TTSDataset(Dataset):
                     row['_id'] = row.get('id', f'{path.name}:{line}')
                     row['_reference_steps'] = reference_steps
                     row['_steps'] = steps
-                    # Content digests: the fingerprint and mix.json's per-row asset check use the bytes, not mtimes.
+                    row['_prefix_ids'] = ids
+                    row['_speaker_slots'] = speaker_slots
+                    row['_reference_start'] = reference_start
                     for asset in (row[key] for key in ('audio', 'prompt_wav', 'speaker_embedding') if row.get(key)):
                         if asset not in self.asset_digests:
-                            with Path(asset).open('rb') as stream:
-                                self.asset_digests[asset] = hashlib.file_digest(stream, 'sha256').hexdigest()
-                        digest.update(f'{asset}:{self.asset_digests[asset]}'.encode())
-                    self.rows.append(row)
-                    self.lengths.append(length)
+                            missing_assets.add(asset)
+                    pending_rows.append((row, length))
                 except Exception as error:
                     raise ValueError(f'{path}:{line}: {error}') from error
+        if missing_assets:
+            def _hash_one(asset_path):
+                with Path(asset_path).open('rb') as stream:
+                    return asset_path, hashlib.file_digest(stream, 'sha256').hexdigest()
+            with cf.ThreadPoolExecutor(max_workers=16) as pool:
+                for asset_path, sha in pool.map(_hash_one, sorted(missing_assets)):
+                    self.asset_digests[asset_path] = sha
+        for row, length in pending_rows:
+            # Content digests: exact sequential row order guarantees bit-identical fingerprint for --resume.
+            for asset in (row[key] for key in ('audio', 'prompt_wav', 'speaker_embedding') if row.get(key)):
+                digest.update(f'{asset}:{self.asset_digests[asset]}'.encode())
+            self.rows.append(row)
+            self.lengths.append(length)
         if not self.rows:
             raise ValueError('No eligible training samples')
         self.fingerprint = digest.hexdigest()
@@ -195,6 +217,8 @@ class TTSDataset(Dataset):
 
     def __getitem__(self, index):
         row = dict(self.rows[index])
+        if self._skip_audio_load:
+            return row
         row['_waveform'] = load_audio(row['audio'], self.sample_rate)
         if row.get('prompt_wav'):
             # The VAE encodes the front-padded prompt; CAMPPlus hears the raw one.

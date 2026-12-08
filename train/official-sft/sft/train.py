@@ -218,7 +218,8 @@ def main():
                           'samples': len(dataset), 'steps': target_steps, 'world_size': world,
                           'max_sequence_length': config['max_sequence_length'], 'vae': network.vae_trunks}), flush=True)
     optimizer = torch.optim.AdamW((p for p in model.parameters() if p.requires_grad),
-                                 lr=config['learning_rate'], weight_decay=config['weight_decay'])
+                                 lr=config['learning_rate'], weight_decay=config['weight_decay'],
+                                 fused=torch.cuda.is_available())
     def lr_factor(step):
         warmup = config['warmup_steps']
         if step < warmup:
@@ -294,7 +295,10 @@ def main():
              'asset_sha256': dataset.asset_digests, 'heldout': eval_summary, 'language_rows': train_languages,
              'language_task_rows': dict(Counter(key_for(row) for row in dataset.rows))},
             indent=2, ensure_ascii=False))
-    wrapped = DistributedDataParallel(model, device_ids=[local_rank], find_unused_parameters=True) if world > 1 else model
+    if os.environ.get('FORNACE_VOICE_COMPILE') == '1':
+        # Compile FlowDiT in-place (preserves exact named_parameters() keys for snapshots/checkpoints/export).
+        network.flowloss.cfm.model.compile(dynamic=True)
+    wrapped = DistributedDataParallel(model, device_ids=[local_rank], find_unused_parameters=False) if world > 1 else model
     probe = Probe(config['probe_data'], model, output) if rank == 0 and config.get('probe_data') else None
     started = time.monotonic()
 
